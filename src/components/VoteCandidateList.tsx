@@ -1,10 +1,11 @@
 import { memo, useCallback, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import type { JudgeCandidate } from "@/lib/judgeOrder";
-import { adjacentCandidateId, voteKeyboardAction } from "@/lib/voteNav";
+import { adjacentCandidateId, candidateScrollBehavior, voteKeyboardAction } from "@/lib/voteNav";
 
 type Props = {
   candidates: JudgeCandidate[];
+  totalCount?: number;
   choices: Record<string, string>;
   groupNames: Record<string, string>;
   showGroups: boolean;
@@ -26,12 +27,18 @@ type Props = {
 export function VoteCandidateList(props: Props) {
   const rows = useRef(new Map<string, HTMLTableRowElement>());
   const { activeId, candidates } = props;
+  const totalCount = props.totalCount ?? candidates.length;
   useEffect(() => {
     if (!activeId) return;
     const row = rows.current.get(activeId);
-    row?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "center" });
+    if (!row) return;
+    const rect = row.getBoundingClientRect();
+    const toolbarBottom = document.querySelector(".vote-toolbar")?.getBoundingClientRect().bottom ?? 0;
+    if (rect.top < Math.max(0, toolbarBottom) || rect.bottom > window.innerHeight) {
+      row.scrollIntoView({ behavior: candidateScrollBehavior(totalCount, window.matchMedia("(prefers-reduced-motion: reduce)").matches), block: "center" });
+    }
     row?.focus({ preventScroll: true });
-  }, [activeId, candidates]);
+  }, [activeId, totalCount]);
 
   // Latest props behind refs keep row callbacks stable, so memoized rows skip re-rendering.
   const latest = useRef(props);

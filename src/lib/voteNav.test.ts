@@ -1,5 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { adjacentCandidateId, matchesFilter, nextPendingId, voteKeyboardAction } from "./voteNav";
+import { adjacentCandidateId, candidateScrollBehavior, fillRemainingRejected, matchesFilter, nextPendingId, voteKeyboardAction } from "./voteNav";
+
+describe("long ballot assistance", () => {
+  const ids = Array.from({ length: 84 }, (_, i) => String(i));
+  const choices = Object.fromEntries(ids.slice(0, 57).map(id => [id, "recommend"]));
+  it("fills exactly the remaining 27 of 84 after reaching 57 recommendations", () => {
+    const filled = fillRemainingRejected(ids, choices, 57);
+    expect(Object.values(filled).filter(c => c === "recommend")).toHaveLength(57);
+    expect(Object.values(filled).filter(c => c === "not_recommend")).toHaveLength(27);
+    expect(Object.keys(choices)).toHaveLength(57);
+  });
+  it("does not fill below, above or without a positive quota", () => {
+    for (const quota of [58, 56, 0]) expect(fillRemainingRejected(ids, choices, quota)).toBe(choices);
+  });
+  it("preserves existing decisions and never fills outside the round", () => {
+    expect(fillRemainingRejected(["a", "b", "c", "d"], { a: "recommend", b: "abstain", c: "not_recommend" }, 1)).toEqual({ a: "recommend", b: "abstain", c: "not_recommend", d: "not_recommend" });
+  });
+  it("uses instant scrolling above 20 people and smooth scrolling for small lists", () => {
+    expect(candidateScrollBehavior(21, false)).toBe("instant");
+    expect(candidateScrollBehavior(84, false)).toBe("instant");
+    expect(candidateScrollBehavior(20, false)).toBe("smooth");
+    expect(candidateScrollBehavior(15, true)).toBe("instant");
+  });
+});
 
 describe("keyboard voting", () => {
   it("1 recommends", () => expect(voteKeyboardAction("1")).toBe("recommend"));

@@ -29,4 +29,7 @@
 - The admin home dashboard polls its existing aggregate stats every ten seconds only while visible, so an open dashboard reflects new ballots without loading vote details.
 - Judge workspaces share one account-bound renewal guard on foreground resume, heartbeat and delivery; refresh near expiry before sending, and keep drafts and queued ballots intact during inline reauthentication, so expired or switched accounts never submit another account's ballot.
 - Draft durability is reported only after a successful browser write via voteDraft; storage failures keep choices in memory and offer retry, and candidate-pool recovery never mutates confirmed queue payloads.
+- Coalesce judge drafts for 300ms and flush on pagehide, hidden visibility and unmount; pending writes must not display as saved, to preserve durability without blocking rapid choices.
+- Results subscribe only to scoped ballot INSERTs with unique channels and fixed two-second refresh batching, retaining polling and reconnect catch-up; never subscribe to ballot items, to avoid per-item refresh amplification.
+- Bulk rejection fills only undecided round members after the exact positive quota is met, requires judge confirmation and never submits; long lists over 20 use instant offscreen-only focus scrolling to avoid touch disruption.
 - get_session_summary must scan items through a per-ballot LATERAL query with an OFFSET 0 boundary; this confines nested RLS evaluation to the chosen session without bypassing access policies.

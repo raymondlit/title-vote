@@ -10,8 +10,8 @@ import { loadJudgeCandidates } from "@/lib/judgeOrder";
 import { pickVotingRule } from "@/lib/voteRules";
 import { effectiveRoundRule, fetchAllBallotItems } from "@/lib/rounds";
 import { voteLabels } from "@/lib/voteLabels";
-import { saveVoteDraft } from "@/lib/voteDraft";
-import { matchesFilter, nextPendingId, type VoteFilter } from "@/lib/voteNav";
+import { createDraftSaver, saveVoteDraft } from "@/lib/voteDraft";
+import { fillRemainingRejected, matchesFilter, nextPendingId, type VoteFilter } from "@/lib/voteNav";
 import { Button } from "@/components/ui/button";
 import { Crosshair, Type, Minus, Plus, CheckCircle2 } from "lucide-react";
 import { VoteCandidateList } from "@/components/VoteCandidateList";
@@ -53,6 +53,7 @@ function VotePage() {
   const [choices, setChoices] = useState<Record<string, Choice>>({});
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [ruleOpen, setRuleOpen] = useState(false);
+  const [fillOpen, setFillOpen] = useState(false);
   const [overPick, setOverPick] = useState<{ candidateId: string; nextCount: number } | null>(
     null,
   );
@@ -166,8 +167,10 @@ function VotePage() {
   const [draftRestoredAt, setDraftRestoredAt] = useState<string | null>(null);
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
   const [draftSaveError, setDraftSaveError] = useState(false);
-  const [draftRetry, setDraftRetry] = useState(0);
+  const draftSaver = useRef<ReturnType<typeof createDraftSaver> | null>(null);
+  const [savedChoices, setSavedChoices] = useState<Record<string, Choice> | null>(null);
   const alreadySubmitted = !!data?.ballot;
+  const draftSaving = !pending && !alreadySubmitted && savedChoices !== choices;
 
   useEffect(() => {
     if (!draftKey) return;
@@ -201,15 +204,35 @@ function VotePage() {
 
   useEffect(() => {
     if (!draftKey || draftLoaded.current !== draftKey || alreadySubmitted || pending) return;
-    try {
-      const result = saveVoteDraft(window.localStorage, draftKey, choices);
-      setDraftSavedAt(result.status === "saved" ? result.savedAt : null);
-      setDraftSaveError(result.status === "error");
-    } catch {
-      setDraftSavedAt(null);
-      setDraftSaveError(true);
-    }
-  }, [choices, draftKey, alreadySubmitted, pending, draftRetry]);
+    const saver = createDraftSaver((snapshot) => {
+      try {
+        const result = saveVoteDraft(window.localStorage, draftKey, snapshot);
+        setDraftSavedAt(result.status === "saved" ? result.savedAt : null);
+        setDraftSaveError(result.status === "error");
+        setSavedChoices(result.status === "error" ? null : snapshot);
+      } catch {
+        setDraftSavedAt(null);
+        setDraftSaveError(true);
+        setSavedChoices(null);
+      }
+    });
+    draftSaver.current = saver;
+    const flush = () => saver.flush();
+    const onVisibility = () => { if (document.visibilityState === "hidden") flush(); };
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      saver.flush();
+      draftSaver.current = null;
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [draftKey, alreadySubmitted, !!pending]);
+
+  useEffect(() => {
+    if (alreadySubmitted || pending) return;
+    draftSaver.current?.schedule(choices);
+  }, [choices, draftKey, alreadySubmitted, !!pending]);
 
   // Safe recovery: a restored draft may name people no longer in this round's pool; drop only those.
   useEffect(() => {
@@ -455,16 +478,21 @@ function VotePage() {
       <div role="status" aria-live="polite" className="mb-4 flex flex-wrap items-center gap-3 text-[12px] tracking-[0.1em] text-muted-foreground">
         <span className={`inline-flex items-center gap-1.5 border px-2 py-0.5 ${delivery.online ? "border-border" : "border-destructive text-destructive"}`}>
           <span aria-hidden className={`inline-block h-2 w-2 rounded-full ${delivery.online ? (reconnectedAt ? "bg-primary" : "bg-vote-recommend") : "bg-destructive"}`} />
-          {delivery.online ? (reconnectedAt ? "已恢复连接，选择完好" : "网络连接正常") : draftSaveError ? "网络已断开 · 选择仅保留在当前页面" : "网络已断开 · 选择仍保存在本机"}
+          {delivery.online ? (reconnectedAt ? "已恢复连接，选择完好" : "网络连接正常") : draftSaveError || draftSaving ? "网络已断开 · 当前选择保留在页面" : "网络已断开 · 选择仍保存在本机"}
         </span>
         <span>
           {draftSaveError
             ? "本机保存失败；请勿刷新、关闭页面或清理数据，当前选择仍保留"
+            : draftSaving
+            ? "正在保存最新选择，请稍候…"
             : draftSavedAt
             ? `未提交的选择已自动保存（${new Date(draftSavedAt).toLocaleTimeString("zh-CN")}），离开页面后可继续填写`
             : "未提交的选择会自动保存在本机，离开页面后可继续填写"}
         </span>
-        {draftSaveError && <Button variant="outline" size="sm" disabled={saving} onClick={() => setDraftRetry(n => n + 1)}>重试保存</Button>}
+        {draftSaveError && <Button variant="outline" size="sm" disabled={saving} onClick={() => {
+          draftSaver.current?.schedule(choices);
+          draftSaver.current?.flush();
+        }}>重试保存</Button>}
         {draftRestoredAt ? (
           <>
             <span className="text-foreground">
@@ -535,6 +563,11 @@ function VotePage() {
           <Crosshair className="mr-1.5 h-4 w-4" />
           {missing === 0 ? "已全部表态" : `定位下一个未表态（${missing}）`}
         </Button>
+        {maxRecommend > 0 && recommendCount === maxRecommend && missing > 0 && !saving ? (
+          <Button variant="outline" onClick={() => setFillOpen(true)} className="min-h-11 h-auto whitespace-normal rounded-none text-vote-reject">
+            <CheckCircle2 className="mr-1.5 h-4 w-4" />剩余 {missing} 人全部设为{labels.not_recommend}
+          </Button>
+        ) : null}
         {filterIds && filter !== "all" ? (
           <button
             type="button"
@@ -561,9 +594,10 @@ function VotePage() {
       >
         <VoteCandidateList
           candidates={visibleCandidates} choices={choices} groupNames={data.groupNames ?? {}}
+          totalCount={data.candidates.length}
           showGroups={showGroupHeaders} showVotes={hasGroupVotes}
           activeId={locatedId} flashId={flashId} labels={labels}
-          keyboardEnabled={!confirmOpen && !ruleOpen && !overPick && !saving}
+          keyboardEnabled={!confirmOpen && !ruleOpen && !fillOpen && !overPick && !saving}
           onActivate={setLocatedId} onPick={pick} onPending={locateNextPending}
           emptyText={filter === "pending" ? "已全部表态" : "当前筛选下没有人员"}
           onShowAll={() => applyFilter("all")}
@@ -626,6 +660,24 @@ function VotePage() {
         </Button>
       </div>
 
+      <AlertDialog open={fillOpen} onOpenChange={setFillOpen}>
+        <AlertDialogContent className="rounded-none">
+          <AlertDialogHeader>
+            <AlertDialogTitle>确认剩余人员表态</AlertDialogTitle>
+            <AlertDialogDescription>
+              已{labels.recommend} {recommendCount}/{maxRecommend} 人。将本轮尚未表态的 {missing} 人全部设为“{labels.not_recommend}”，已表态人员保持不变；提交前仍可逐人修改。本次操作不会提交选票。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction disabled={saving || recommendCount !== maxRecommend || maxRecommend <= 0} onClick={() => {
+              setChoices(previous => fillRemainingRejected(data.candidates.map(c => c.id), previous, maxRecommend));
+              setFillOpen(false);
+            }}>确认补齐表态</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       {/* 名额已满仍选择推荐：明确提醒规则数与剩余名额，由评委决定是否继续 */}
       <AlertDialog
         open={!!overPick}
@@ -676,7 +728,7 @@ function VotePage() {
         <AlertDialogContent className="rounded-none">
           <AlertDialogHeader>
             <AlertDialogTitle className="text-[14px] tracking-[0.16em]">
-              {labels.recommend}人数与规则不符
+              表决尚未符合规则
             </AlertDialogTitle>
             <AlertDialogDescription className="text-[12px] leading-loose tracking-[0.1em]">
               {rule
@@ -694,11 +746,16 @@ function VotePage() {
                   {blockReason}
                 </>
               ) : null}
+              {missing > 0 && rule ? <><br />尚有 {missing} 人未表态。</> : null}
               <br />
               是否继续投票（返回调整选择）？
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
+            {missing > 0 ? <AlertDialogAction onClick={() => {
+              setRuleOpen(false);
+              locateNextPending();
+            }} className="rounded-none"><Crosshair className="mr-1.5 h-4 w-4" />定位未表态人员</AlertDialogAction> : null}
             <AlertDialogAction
               onClick={(e) => {
                 e.preventDefault();

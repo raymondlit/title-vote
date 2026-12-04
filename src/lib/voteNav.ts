@@ -1,6 +1,18 @@
 /** 评委投票页：表态状态筛选与「未表态人员快速定位」 */
 export type VoteFilter = "all" | "pending" | "recommend" | "not_recommend";
 
+/** Only fill undecided members of this round, after its positive quota is exactly met. */
+export function fillRemainingRejected<T extends string>(ids: string[], choices: Record<string, T>, quota: number): Record<string, T | "not_recommend"> {
+  if (quota <= 0 || ids.filter(id => choices[id] === "recommend").length !== quota) return choices;
+  const next: Record<string, T | "not_recommend"> = { ...choices };
+  for (const id of ids) if (!next[id]) next[id] = "not_recommend";
+  return next;
+}
+
+export function candidateScrollBehavior(count: number, reducedMotion: boolean): ScrollBehavior {
+  return count > 20 || reducedMotion ? "instant" : "smooth";
+}
+
 /** Keyboard traversal stays within the currently visible, ordered list. */
 export function adjacentCandidateId(ids: string[], current: string | null, direction: 1 | -1) {
   if (ids.length === 0) return null;

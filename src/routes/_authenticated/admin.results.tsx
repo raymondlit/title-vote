@@ -1,4 +1,5 @@
 import { categoriesQueryOptions, groupsQueryOptions, METADATA_CACHE } from "@/lib/metadata";
+import { createBatchedTask } from "@/lib/batchedTask";
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -243,31 +244,32 @@ function ResultsPage() {
         .select("judge_id")
         .eq("session_id", sessionId);
       if (error) throw error;
-      return (data ?? []).map((b) => b.judge_id).join(",");
+      return (data ?? []).map((b) => b.judge_id).sort().join(",");
     },
   });
 
-  // 实时同步：评委提交表决后立即刷新，无需手动刷新页面
+  // Only committed ballot inserts ring this view; item count never amplifies refresh work.
   useEffect(() => {
     if (!sessionId) return;
+    const refresh = createBatchedTask(() => {
+      void queryClient.invalidateQueries({ queryKey: ["result-submitted", sessionId] });
+    }, 2000);
+    let subscribed = false;
     const channel = supabase
-      .channel(`results-${sessionId}`)
+      .channel(`results-${sessionId}-${Math.random().toString(36).slice(2)}`)
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "ballots", filter: `session_id=eq.${sessionId}` },
-        () => {
-          queryClient.invalidateQueries({ queryKey: ["result-submitted", sessionId] });
-          queryClient.invalidateQueries({ queryKey: ["result"] });
-          queryClient.invalidateQueries({ queryKey: ["result-details", sessionId] });
-        },
+        { event: "INSERT", schema: "public", table: "ballots", filter: `session_id=eq.${sessionId}` },
+        () => refresh.schedule(),
       )
-      .on("postgres_changes", { event: "*", schema: "public", table: "ballot_items" }, () => {
-        queryClient.invalidateQueries({ queryKey: ["result"] });
-          queryClient.invalidateQueries({ queryKey: ["result-details", sessionId] });
-      })
-      .subscribe();
+      .subscribe(status => {
+        if (status !== "SUBSCRIBED") return;
+        if (subscribed) refresh.schedule();
+        subscribed = true;
+      });
     return () => {
-      supabase.removeChannel(channel);
+      refresh.cancel();
+      void supabase.removeChannel(channel);
     };
   }, [sessionId, queryClient]);
 

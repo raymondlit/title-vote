@@ -1,5 +1,39 @@
-import { describe, expect, it } from "vitest";
-import { saveVoteDraft } from "./voteDraft";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createDraftSaver, saveVoteDraft } from "./voteDraft";
+
+describe("draft batching", () => {
+  afterEach(() => vi.useRealTimers());
+  it("writes only the latest choices after 300ms of quiet", () => {
+    vi.useFakeTimers();
+    const write = vi.fn();
+    const saver = createDraftSaver(write);
+    saver.schedule({ a: "recommend" });
+    vi.advanceTimersByTime(200);
+    saver.schedule({ a: "recommend", b: "not_recommend" });
+    vi.advanceTimersByTime(299);
+    expect(write).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(write).toHaveBeenCalledExactlyOnceWith({ a: "recommend", b: "not_recommend" });
+  });
+  it("flushes latest choices immediately on leaving, without a later duplicate write", () => {
+    vi.useFakeTimers();
+    const write = vi.fn();
+    const saver = createDraftSaver(write);
+    saver.schedule({ a: "recommend" });
+    saver.flush();
+    vi.advanceTimersByTime(300);
+    expect(write).toHaveBeenCalledExactlyOnceWith({ a: "recommend" });
+  });
+  it("cancels a discarded draft without writing", () => {
+    vi.useFakeTimers();
+    const write = vi.fn();
+    const saver = createDraftSaver(write);
+    saver.schedule({ a: "recommend" });
+    saver.cancel();
+    vi.advanceTimersByTime(300);
+    expect(write).not.toHaveBeenCalled();
+  });
+});
 
 describe("draft durability", () => {
   it("reports saved only after persisting the exact choices", () => {
