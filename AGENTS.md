@@ -33,3 +33,4 @@
 - Results subscribe only to scoped ballot INSERTs with unique channels and fixed two-second refresh batching, retaining polling and reconnect catch-up; never subscribe to ballot items, to avoid per-item refresh amplification.
 - Bulk rejection fills only undecided round members after the exact positive quota is met, requires judge confirmation and never submits; long lists over 20 use instant offscreen-only focus scrolling to avoid touch disruption.
 - get_session_summary must scan items through a per-ballot LATERAL query with an OFFSET 0 boundary; this confines nested RLS evaluation to the chosen session without bypassing access policies.
+- Stress reports separate write acknowledgement from confirmation rendering, fail on recovered read errors, and verify persisted ballots before fixture cleanup; UI timeouts alone never imply lost votes.
