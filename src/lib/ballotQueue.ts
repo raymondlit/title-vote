@@ -70,7 +70,7 @@ export class BallotQueue {
   retryNow(sessionId: string) {
     this.save(this.entries.map(e => e.sessionId === sessionId && e.state === "waiting" ? { ...e, nextAttemptAt: 0 } : e));
   }
-  async flush(online: boolean, currentUser: () => Promise<string | null>, send: (payload: BallotPayload) => Promise<DeliveryResult>, accepted: (entry: QueueEntry) => void | Promise<void>, now = Date.now()) {
+  async flush(online: boolean, currentUser: () => Promise<string | null>, send: (payload: BallotPayload) => Promise<DeliveryResult>, accepted: (entry: QueueEntry, result: Extract<DeliveryResult, { status: "accepted" }>) => void | Promise<void>, now = Date.now()) {
     if (this.busy || !online) return;
     const entry = this.entries.find(e => e.state === "waiting" && e.nextAttemptAt <= now);
     if (!entry) return;
@@ -89,7 +89,7 @@ export class BallotQueue {
         result = { status: "retry", message: "网络不稳定，选票已保留，稍后自动重试" };
       } finally { if (timer) clearTimeout(timer); }
       if (result.status === "accepted") {
-        await accepted(entry);
+        await accepted(entry, result);
         this.save(this.entries.filter(e => e.sessionId !== entry.sessionId));
       } else {
         this.save(this.entries.map(e => e.sessionId === entry.sessionId ? {

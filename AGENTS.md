@@ -34,3 +34,5 @@
 - Bulk rejection fills only undecided round members after the exact positive quota is met, requires judge confirmation and never submits; long lists over 20 use instant offscreen-only focus scrolling to avoid touch disruption.
 - get_session_summary must scan items through a per-ballot LATERAL query with an OFFSET 0 boundary; this confines nested RLS evaluation to the chosen session without bypassing access policies.
 - Stress reports separate write acknowledgement from confirmation rendering, fail on recovered read errors, and verify persisted ballots before fixture cleanup; UI timeouts alone never imply lost votes.
+- Ballot read policies use uncorrelated membership sets and constant role gates to avoid per-item RLS work without widening access.
+- Exact server acceptance cancels stale in-flight session reads, then seeds account-scoped confirmation details and receipt; cold details load separately so read failures never hide success or reopen voting.

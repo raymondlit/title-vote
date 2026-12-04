@@ -11,6 +11,7 @@ import { pickVotingRule } from "@/lib/voteRules";
 import { effectiveRoundRule, fetchAllBallotItems } from "@/lib/rounds";
 import { voteLabels } from "@/lib/voteLabels";
 import { createDraftSaver, saveVoteDraft } from "@/lib/voteDraft";
+import { ballotItemsKey } from "@/lib/ballotReceipt";
 import { fillRemainingRejected, matchesFilter, nextPendingId, type VoteFilter } from "@/lib/voteNav";
 import { Button } from "@/components/ui/button";
 import { Crosshair, Type, Minus, Plus, CheckCircle2 } from "lucide-react";
@@ -95,66 +96,78 @@ function VotePage() {
     [],
   );
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["vote-session", sessionId, session?.userId],
     enabled: !!session?.userId,
     queryFn: async () => {
       const userId = session?.userId;
       if (!userId) throw new Error("登录状态已失效");
-      const { data: judge } = await supabase
+      const [judgeResult, sessionResult] = await Promise.all([supabase
         .from("judges")
         .select("id, full_name, unit, title, school_id, group_id, is_committee_member")
         .eq("profile_id", userId)
-        .maybeSingle();
-
-      const { data: vs } = await supabase
+        .maybeSingle(), supabase
         .from("vote_sessions")
         .select(
           "id, title, status, category_id, group_id, school_id, opened_at, closed_at, voter_scope, round_number, candidate_ids, max_recommend",
         )
         .eq("id", sessionId)
-        .maybeSingle();
+        .maybeSingle()]);
+      if (judgeResult.error) throw judgeResult.error;
+      if (sessionResult.error) throw sessionResult.error;
+      const judge = judgeResult.data;
+      const vs = sessionResult.data;
       const isCommittee = vs?.voter_scope === "committee";
       const outOfScope = isCommittee
         ? !(judge as { is_committee_member?: boolean } | null)?.is_committee_member
         : !!vs?.group_id && vs.voter_scope !== "all" && vs.group_id !== judge?.group_id;
       if (!vs || !judge || vs.school_id !== judge.school_id || outOfScope)
-        return { judge, vs: null, candidates: [], rule: null, ballot: null, items: [] };
+        return { judge, vs: null, candidates: [], rule: null, ballot: null };
 
-      const { candidates, groupNames } = await loadJudgeCandidates(supabase, vs);
-
-      const { data: rules } = await supabase
+      const [roster, rulesResult, ballotResult] = await Promise.all([
+        loadJudgeCandidates(supabase, vs), supabase
         .from("voting_rules")
         .select("category_id, group_id, total_count, max_recommend, allow_abstain, require_all")
-        .eq("school_id", vs.school_id);
+        .eq("school_id", vs.school_id), supabase
+        .from("ballots").select("id, submitted_at")
+        .eq("session_id", sessionId).eq("judge_id", judge.id).maybeSingle(),
+      ]);
+      if (rulesResult.error) throw rulesResult.error;
+      if (ballotResult.error) throw ballotResult.error;
+      const { candidates, groupNames } = roster;
       const rule = effectiveRoundRule(
-        pickVotingRule(rules, vs.category_id, vs.group_id),
+        pickVotingRule(rulesResult.data, vs.category_id, vs.group_id),
         vs,
         candidates.length,
       );
-
-      const { data: ballot } = judge
-        ? await supabase
-            .from("ballots")
-            .select("id, submitted_at")
-            .eq("session_id", sessionId)
-            .eq("judge_id", judge.id)
-            .maybeSingle()
-        : { data: null };
-
-      const items = ballot ? await fetchAllBallotItems(supabase, [ballot.id]) : [];
 
       return {
         judge,
         vs,
         candidates,
         rule,
-        ballot,
-        items: items ?? [],
+        ballot: ballotResult.data,
         groupNames,
       };
     },
   });
+
+  // Immutable submitted details have their own query. A read failure must never
+  // hide the successful receipt, reopen voting, or trigger another submission.
+  const confirmation = useQuery({
+    queryKey: ballotItemsKey(data?.ballot?.id, session?.userId),
+    enabled: !!data?.ballot && !!session?.userId,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    queryFn: async () => {
+      if (!data?.ballot) throw new Error("尚无提交记录");
+      return fetchAllBallotItems(supabase, [data.ballot.id]);
+    },
+  });
+
+  useEffect(() => {
+    if (data?.ballot?.id) window.scrollTo({ top: 0, behavior: "instant" });
+  }, [data?.ballot?.id]);
 
   const recommendCount = useMemo(
     () => Object.values(choices).filter((c) => c === "recommend").length,
@@ -246,6 +259,7 @@ function VotePage() {
   }, [data?.candidates, choices, pending, alreadySubmitted]);
 
 
+  if (isError && !data) return <><PageTitle title="投票信息暂时无法加载" /><p className="text-muted-foreground">网络波动，已保存的选择未清除。</p><Button variant="outline" onClick={() => void refetch()}>重试加载</Button></>;
   if (isLoading || !data) return <ListSkeleton rows={6} />;
   if (!data.vs) {
     return (
@@ -289,7 +303,7 @@ function VotePage() {
 
   // 已提交：确认单
   if (data.ballot) {
-    const map = new Map(data.items.map((i) => [i.candidate_id, i.choice as Choice]));
+    const map = new Map((confirmation.data ?? []).map((i) => [i.candidate_id, i.choice as Choice]));
     const resultClass = (choice: Choice | undefined) =>
       choice === "recommend"
         ? "border-vote-recommend/30 bg-vote-recommend-bg text-vote-recommend"
@@ -304,6 +318,12 @@ function VotePage() {
             description={`已于 ${new Date(data.ballot.submitted_at).toLocaleString("zh-CN")} 提交，内容不可更改。`}
           />
         </div>
+        <div role="status" aria-live="polite" className="no-print mb-6 border-y border-border py-4 text-vote-recommend">
+          <span className="inline-flex items-center gap-2"><CheckCircle2 className="size-5" />已提交成功，服务器已确认，表决内容不可更改。</span>
+          {!confirmation.data && <p className="mt-2 text-muted-foreground">{confirmation.isError ? "确认单明细暂时无法加载；选票已提交，无需再次投票。" : "正在加载确认单明细；选票已提交，无需再次投票。"}</p>}
+          {confirmation.isError && <Button variant="outline" className="mt-3" disabled={confirmation.isFetching} onClick={() => void confirmation.refetch()}>重试加载确认单</Button>}
+        </div>
+        {confirmation.data ? <>
         <div className="print-area border bg-card p-10">
           <div className="mb-8 text-center">
             <div className="text-[15px] tracking-[0.2em]">{school?.name ?? ""}</div>
@@ -356,6 +376,7 @@ function VotePage() {
             返回列表
           </Link>
         </div>
+        </> : <Link to="/vote" className="text-sm underline underline-offset-4">返回列表</Link>}
       </>
     );
   }

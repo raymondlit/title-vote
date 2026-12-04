@@ -20,6 +20,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           current_password: string
           updated_at?: string
@@ -38,6 +39,7 @@ export type Database = {
           permission: Database["public"]["Enums"]["admin_permission"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           permission: Database["public"]["Enums"]["admin_permission"]
@@ -58,6 +60,7 @@ export type Database = {
           created_at: string
           id: string
         }
+        ComputedFields: never
         Insert: {
           ballot_id: string
           candidate_id: string
@@ -97,6 +100,7 @@ export type Database = {
           session_id: string
           submitted_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -141,6 +145,7 @@ export type Database = {
           sort_order: number
           unit: string | null
         }
+        ComputedFields: never
         Insert: {
           category_id?: string | null
           created_at?: string
@@ -195,6 +200,7 @@ export type Database = {
           judge_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           current_password: string
           judge_id: string
@@ -232,6 +238,7 @@ export type Database = {
           unit: string | null
           username: string | null
         }
+        ComputedFields: never
         Insert: {
           committee_role?: Database["public"]["Enums"]["committee_role"]
           created_at?: string
@@ -291,8 +298,9 @@ export type Database = {
           recorded_by: string | null
           row_count: number
           school_id: string
-          snapshot: Json
+          snapshot: NonNullable<Json>
         }
+        ComputedFields: never
         Insert: {
           category_id?: string | null
           created_at?: string
@@ -302,7 +310,7 @@ export type Database = {
           recorded_by?: string | null
           row_count?: number
           school_id: string
-          snapshot?: Json
+          snapshot?: NonNullable<Json>
         }
         Update: {
           category_id?: string | null
@@ -313,7 +321,7 @@ export type Database = {
           recorded_by?: string | null
           row_count?: number
           school_id?: string
-          snapshot?: Json
+          snapshot?: NonNullable<Json>
         }
         Relationships: [
           {
@@ -352,6 +360,7 @@ export type Database = {
           school_id: string
           total_votes: number
         }
+        ComputedFields: never
         Insert: {
           agree_votes?: number
           candidate_id: string
@@ -416,6 +425,7 @@ export type Database = {
           school_id: string | null
           username: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           full_name?: string
@@ -450,6 +460,7 @@ export type Database = {
           school_id: string
           sort_order: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -489,13 +500,14 @@ export type Database = {
           layout_density: string
           logo_url: string | null
           name: string
-          result_sheet_config: Json
+          result_sheet_config: NonNullable<Json>
           short_name: string | null
           slug: string
           subtitle: string | null
           vote_label_not_recommend: string
           vote_label_recommend: string
         }
+        ComputedFields: never
         Insert: {
           accent_color?: string
           allow_judge_password_change?: boolean
@@ -510,7 +522,7 @@ export type Database = {
           layout_density?: string
           logo_url?: string | null
           name: string
-          result_sheet_config?: Json
+          result_sheet_config?: NonNullable<Json>
           short_name?: string | null
           slug: string
           subtitle?: string | null
@@ -531,7 +543,7 @@ export type Database = {
           layout_density?: string
           logo_url?: string | null
           name?: string
-          result_sheet_config?: Json
+          result_sheet_config?: NonNullable<Json>
           short_name?: string | null
           slug?: string
           subtitle?: string | null
@@ -549,6 +561,7 @@ export type Database = {
           school_id: string
           sort_order: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -581,6 +594,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           role: Database["public"]["Enums"]["app_role"]
@@ -602,9 +616,10 @@ export type Database = {
           id: string
           school_id: string
           session_id: string | null
-          snapshot: Json
+          snapshot: NonNullable<Json>
           title: string
         }
+        ComputedFields: never
         Insert: {
           archived_by?: string | null
           category_id?: string | null
@@ -613,7 +628,7 @@ export type Database = {
           id?: string
           school_id: string
           session_id?: string | null
-          snapshot?: Json
+          snapshot?: NonNullable<Json>
           title: string
         }
         Update: {
@@ -624,7 +639,7 @@ export type Database = {
           id?: string
           school_id?: string
           session_id?: string | null
-          snapshot?: Json
+          snapshot?: NonNullable<Json>
           title?: string
         }
         Relationships: [
@@ -672,6 +687,7 @@ export type Database = {
           updated_at: string
           voter_scope: string
         }
+        ComputedFields: never
         Insert: {
           archived_at?: string | null
           archived_by?: string | null
@@ -755,6 +771,7 @@ export type Database = {
           school_id: string
           total_count: number
         }
+        ComputedFields: never
         Insert: {
           allow_abstain?: boolean
           category_id?: string | null
@@ -810,7 +827,7 @@ export type Database = {
       ballot_is_mine: { Args: { _ballot_id: string }; Returns: boolean }
       ballot_school_id: { Args: { _ballot_id: string }; Returns: string }
       candidate_school_id: { Args: { _candidate_id: string }; Returns: string }
-      current_school_id: { Args: never; Returns: string }
+      current_school_id: { Args: Record<PropertyKey, never>; Returns: string }
       get_ballot_items_page: {
         Args: { _ballot_ids: string[]; _offset?: number }
         Returns: {
@@ -820,7 +837,7 @@ export type Database = {
           id: string
         }[]
       }
-      get_current_account: { Args: never; Returns: Json }
+      get_current_account: { Args: Record<PropertyKey, never>; Returns: Json }
       get_school_branding: {
         Args: { _slug: string }
         Returns: {
@@ -845,7 +862,7 @@ export type Database = {
       }
       is_my_judge: { Args: { _judge_id: string }; Returns: boolean }
       is_school_admin: { Args: { _school_id: string }; Returns: boolean }
-      is_superadmin: { Args: never; Returns: boolean }
+      is_superadmin: { Args: Record<PropertyKey, never>; Returns: boolean }
       judge_school_id: { Args: { _judge_id: string }; Returns: string }
       session_is_open: { Args: { _session_id: string }; Returns: boolean }
       session_school_id: { Args: { _session_id: string }; Returns: string }

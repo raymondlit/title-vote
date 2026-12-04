@@ -1,11 +1,11 @@
 import asyncio, csv, io, json, os, re, time
 from pathlib import Path
 from playwright.async_api import async_playwright, expect
-ROOT=Path('/tmp/browser/deputy-stress')
+ROOT=Path('/tmp/browser/confirmation-stress')
 BASE='http://localhost:8080'
 SLUG='e2e_deputy_stress_'+str(int(time.time()))
 NAME='E2E副高压力演练大学 '+SLUG
-report={'school_slug':SLUG,'baseline':{'candidates':84,'quota':57,'judges':29,'expected_items':2436,'expected_recommendations':1653},'login_ms':[],'token_ms':[],'submission_ms':[],'rpc_ms':[],'interaction_ms':[],'server_ms':[],'summary_requests':[],'timings_ms':{},'checks':[],'http_errors':[],'page_errors':[], 'phase':'flow'}
+report={'school_slug':SLUG,'baseline':{'candidates':84,'quota':57,'judges':29,'expected_items':2436,'expected_recommendations':1653},'login_ms':[],'token_ms':[],'submission_ms':[],'cold_confirmation_ms':[],'detail_requests':[],'rpc_ms':[],'interaction_ms':[],'server_ms':[],'summary_requests':[],'timings_ms':{},'checks':[],'http_errors':[],'page_errors':[], 'phase':'flow'}
 
 def csv_file(name, rows):
     path=ROOT/name
@@ -132,6 +132,8 @@ async def main():
                 except Exception: pass
             page.on('response',diagnose_response)
             async def finished_metric(req):
+                if '/rpc/get_ballot_items_page' in req.url:
+                    report['detail_requests'].append({'phase':report['phase'],'ms':round(req.timing.get('responseEnd',-1),1)})
                 if '/auth/v1/token' in req.url and req.timing.get('responseEnd',-1)>=0:
                     report['token_ms'].append(round(req.timing['responseEnd'],1))
                 if req.method=='POST' and 'choices' in (req.post_data or '') and 'expectedUserId' in (req.post_data or ''):
@@ -204,6 +206,10 @@ async def main():
                 t=time.perf_counter(); submit_times.append(t)
                 await jp.get_by_role('button',name='确认提交',exact=True).click(timeout=90000)
                 await expect(jp.get_by_role('heading',name='表决确认单',exact=True)).to_be_visible(timeout=120000)
+                await expect(jp.get_by_text('已提交成功，服务器已确认，表决内容不可更改。',exact=True)).to_be_visible()
+                await expect(jp.get_by_text('已提交成功，服务器已确认，表决内容不可更改。',exact=True)).to_be_in_viewport()
+                await expect(jp.locator('.print-area tbody tr')).to_have_count(84)
+                assert await jp.locator('.print-area tbody tr td:last-child').all_inner_texts()==['推荐']*57+['不推荐']*27
                 report['submission_ms'].append(round((time.perf_counter()-t)*1000,1))
             t=time.perf_counter()
             results=await asyncio.gather(*[submit_one(i) for i in range(29)],return_exceptions=True)
@@ -216,6 +222,39 @@ async def main():
             await snap(page,'2_admin_results')
             await snap(judge_pages[1][1],'3_ipad_confirmation')
             report['checks'].append('管理端自动显示29/29；确认单成功数量另见submission_ms')
+            assert not [r for r in report['detail_requests'] if r['phase']=='submit'], '提交成功后不应整页重载明细'
+            report['phase']='cold-confirmation'
+            async def cold_confirmation(i):
+                jp=judge_pages[i][1]
+                t=time.perf_counter()
+                await jp.reload()
+                await expect(jp.get_by_text('已提交成功，服务器已确认，表决内容不可更改。',exact=True)).to_be_visible(timeout=120000)
+                await expect(jp.locator('.print-area tbody tr')).to_have_count(84,timeout=120000)
+                assert await jp.locator('.print-area tbody tr td:last-child').all_inner_texts()==['推荐']*57+['不推荐']*27
+                report['cold_confirmation_ms'].append(round((time.perf_counter()-t)*1000,1))
+            results=await asyncio.gather(*[cold_confirmation(i) for i in range(29)],return_exceptions=True)
+            report['cold_failures']=[type(x).__name__ for x in results if isinstance(x,Exception)]
+            assert not report['cold_failures'],report['cold_failures']
+            report['checks'].append('29位评委同时刷新，真实权限分页重读确认单全部84项/57推荐一致')
+            await snap(judge_pages[1][1],'4_cold_ipad_confirmation')
+
+            # Controlled read failure: success remains visible and voting cannot reopen.
+            report['phase']='injected-read-failure'
+            fault_page=judge_pages[0][1]
+            async def fail_details(route):
+                await route.fulfill(status=503,content_type='application/json',body=json.dumps({'code':'TEST_ONLY','message':'测试注入短暂读取失败'}))
+            await fault_page.route('**/rpc/get_ballot_items_page',fail_details)
+            await fault_page.reload()
+            await expect(fault_page.get_by_text('已提交成功，服务器已确认，表决内容不可更改。',exact=True)).to_be_visible(timeout=60000)
+            await expect(fault_page.get_by_role('button',name='重试加载确认单',exact=True)).to_be_visible(timeout=60000)
+            await expect(fault_page.get_by_role('button',name='提交表决',exact=True)).to_have_count(0)
+            await snap(fault_page,'5_read_failure_receipt_retained')
+            await fault_page.unroute('**/rpc/get_ballot_items_page',fail_details)
+            await fault_page.get_by_role('button',name='重试加载确认单',exact=True).click()
+            await expect(fault_page.locator('.print-area tbody tr')).to_have_count(84,timeout=60000)
+            await snap(fault_page,'6_read_retry_restored')
+            report['checks'].append('注入读取503后仍显示服务器提交成功、不再开放投票，重试确认单恢复')
+            report['phase']='verification'
             # RLS-protected reads through the app client; page items with the shared helper.
             verification=await page.evaluate("""async sid=>{
               const {supabase}=await import('/src/integrations/supabase/client.ts');
@@ -225,22 +264,42 @@ async def main():
               const items=await fetchAllBallotItems(supabase,b.data.map(x=>x.id));
               const s=await supabase.rpc('get_session_summary',{_session_id:sid});
               if(s.error) throw new Error(s.error.message);
-              return {ballots:b.data.length,judges:new Set(b.data.map(x=>x.judge_id)).size,items:items.length,recommendations:items.filter(x=>x.choice==='recommend').length,
+              const all=await supabase.from('ballots').select('id',{count:'exact',head:true});
+              if(all.error) throw new Error(all.error.message);
+              const cross=await supabase.rpc('get_ballot_items_page',{_ballot_ids:['5bf8899b-f41d-4414-8a34-81d13a0529ac'],_offset:0});
+              if(cross.error) throw new Error(cross.error.message);
+              return {adminVisibleBallots:all.count,adminCrossSchoolItems:cross.data.length,ballotIds:b.data.map(x=>x.id),ballots:b.data.length,judges:new Set(b.data.map(x=>x.judge_id)).size,items:items.length,recommendations:items.filter(x=>x.choice==='recommend').length,
               perBallot:b.data.map(x=>({items:items.filter(y=>y.ballot_id===x.id).length,recommendations:items.filter(y=>y.ballot_id===x.id&&y.choice==='recommend').length})),summary:s.data};
             }""",report['session_id'])
             report['verification']={k:v for k,v in verification.items() if k!='summary'}
             assert verification['ballots']==29 and verification['judges']==29
             assert verification['items']==2436 and verification['recommendations']==1653
+            assert verification['adminVisibleBallots']==29 and verification['adminCrossSchoolItems']==0
             assert all(x=={'items':84,'recommendations':57} for x in verification['perBallot'])
+            isolation=await judge_pages[0][1].evaluate("""async ids=>{
+              const {supabase}=await import('/src/integrations/supabase/client.ts');
+              const r=await supabase.rpc('get_ballot_items_page',{_ballot_ids:ids,_offset:0});
+              if(r.error) throw new Error(r.error.message);
+              return {items:r.data.length,ballots:new Set(r.data.map(x=>x.ballot_id)).size};
+            }""",verification['ballotIds'])
+            assert isolation=={'items':84,'ballots':1},isolation
+            cross_school=await judge_pages[0][1].evaluate("""async ()=>{
+              const {supabase}=await import('/src/integrations/supabase/client.ts');
+              const r=await supabase.rpc('get_ballot_items_page',{_ballot_ids:['5bf8899b-f41d-4414-8a34-81d13a0529ac'],_offset:0});
+              if(r.error) throw new Error(r.error.message);
+              return r.data.length;
+            }""")
+            assert cross_school==0
+            report['checks'].append('评委请求全校29张票仅返回本人84项；管理员仅可见本校29票；两角色跨校明细均返回0')
             report['checks'].append('逐票分页回读：29票、2436明细、1653推荐，每票84项/57推荐一致')
             report['phase']='verified'
             assert not report['page_errors']
             report['data_verified']=True
-            report['passed']=report['ui_flow_passed'] and not report['http_errors']
+            report['passed']=report['ui_flow_passed'] and not [e for e in report['http_errors'] if e['phase']!='injected-read-failure']
             def stats(values):
                 s=sorted(values)
                 return {'count':len(s),'median':s[len(s)//2] if s else None,'p95':s[min(len(s)-1,int(len(s)*.95))] if s else None,'max':max(s) if s else None}
-            for key in ['login_ms','token_ms','submission_ms','server_ms','interaction_ms']:
+            for key in ['login_ms','token_ms','submission_ms','cold_confirmation_ms','server_ms','interaction_ms']:
                 report[key+'_stats']=stats(report[key])
         except Exception as e:
             report['failure']=type(e).__name__

@@ -155,6 +155,20 @@
       "when": 1795590356194,
       "tag": "0021_scoped_ballot_item_pages",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796360207652,
+      "tag": "0022_ballot_read_policy_sets",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796360604562,
+      "tag": "0023_preserve_nested_ballot_visibility",
+      "breakpoints": true
     }
   ]
 }

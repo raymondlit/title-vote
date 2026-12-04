@@ -9,6 +9,7 @@ import { BallotQueue, type BallotPayload, type QueueEntry } from "@/lib/ballotQu
 import { Button } from "@/components/ui/button";
 import { createSessionGuard, type SessionHealth } from "@/lib/sessionGuard";
 import { JudgeReauthDialog } from "@/components/JudgeReauthDialog";
+import { cacheAcceptedBallot } from "@/lib/ballotReceipt";
 
 type Delivery = { online: boolean; entries: QueueEntry[]; enqueue: (payload: BallotPayload, title: string) => void };
 const Context = createContext<Delivery>({ online: true, entries: [], enqueue: () => { throw new Error("选票暂存尚未就绪，请稍后再试"); } });
@@ -55,14 +56,14 @@ export function BallotDelivery({ userId, email, children }: { userId: string | u
       void engine.flush(navigator.onLine, async () => {
         if (!active) return null;
         return await check() === "ready" && active ? userId : null;
-      }, payload => submitRef.current({ data: { ...payload, expectedUserId: userId } }), async entry => {
-        try { localStorage.removeItem(`vote-draft:${entry.sessionId}:${userId}`); } catch { /* Optional cleanup. */ }
+      }, payload => submitRef.current({ data: { ...payload, expectedUserId: userId } }), async (entry, result) => {
         if (!active) return;
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: ["vote-session", entry.sessionId] }),
-          queryClient.invalidateQueries({ queryKey: ["judge-sessions"] }),
-        ]);
+        await cacheAcceptedBallot(queryClient, entry, result);
+        if (!active) return;
         toast.success(`${entry.title}：服务器已确认提交`);
+        try { localStorage.removeItem(`vote-draft:${entry.sessionId}:${userId}`); } catch { /* Optional cleanup. */ }
+        // List refresh is independent of write acknowledgement and confirmation rendering.
+        void queryClient.invalidateQueries({ queryKey: ["judge-sessions"] }).catch(() => {});
       }).catch(() => { if (active) setStorageError(true); });
     };
     const resume = () => {
