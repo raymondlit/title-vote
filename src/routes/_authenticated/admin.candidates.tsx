@@ -11,6 +11,7 @@ import { useConfirm } from "@/components/ConfirmDialog";
 import { OfflineGroupRecommend } from "@/components/OfflineGroupRecommend";
 import { PaperBallotWorkbench } from "@/components/PaperBallotWorkbench";
 import { Button } from "@/components/ui/button";
+import { PoolSessionDialog } from "@/components/PoolSessionDialog";
 import {
   parseSheet,
   downloadCsv,
@@ -56,6 +57,7 @@ function CandidatesPage() {
   const [filterCategory, setFilterCategory] = useState("all");
   const [printing, setPrinting] = useState(false);
   const [ballotOpen, setBallotOpen] = useState(false);
+  const [poolOpen, setPoolOpen] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
   const [form, setForm] = useState({
     full_name: "",
@@ -576,6 +578,21 @@ function CandidatesPage() {
             >
               打印名单（已选 {selected.size} 人）
             </button>
+            <button
+              className="text-[11px] tracking-[0.2em] font-medium text-primary underline disabled:text-muted-foreground"
+              onClick={() => setPoolOpen(true)}
+              disabled={selected.size === 0}
+            >
+              为所选 {selected.size} 人创建投票场次
+            </button>
+            <PoolSessionDialog
+              open={poolOpen}
+              onOpenChange={setPoolOpen}
+              schoolId={session?.schoolId ?? null}
+              candidates={(candidates.data ?? []).filter((c) => selected.has(c.id))}
+              categories={(categories.data ?? []).map((c) => ({ id: c.id, name: c.name }))}
+              groups={(groups.data ?? []).map((g) => ({ id: g.id, name: g.name }))}
+            />
             <button
               className="text-[11px] tracking-[0.2em] text-destructive underline disabled:text-muted-foreground"
               onClick={batchDelete}
