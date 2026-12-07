@@ -33,7 +33,7 @@
 - Results subscribe only to scoped ballot INSERTs with unique channels and fixed two-second refresh batching, retaining polling and reconnect catch-up; never subscribe to ballot items, to avoid per-item refresh amplification.
 - Bulk rejection fills only undecided round members after the exact positive quota is met, requires judge confirmation and never submits; long lists over 20 use instant offscreen-only focus scrolling to avoid touch disruption.
 - get_session_summary must scan items through a per-ballot LATERAL query with an OFFSET 0 boundary; this confines nested RLS evaluation to the chosen session without bypassing access policies.
-- Stress reports separate write acknowledgement from confirmation rendering, fail on recovered read errors, and verify persisted ballots before fixture cleanup; UI timeouts alone never imply lost votes.
+- Stress reports separate write ack from confirmation rendering and verify persisted ballots before cleanup.
 - Ballot read policies use uncorrelated membership sets and constant role gates to avoid per-item RLS work without widening access.
 - Exact server acceptance cancels stale in-flight session reads, then seeds account-scoped confirmation details and receipt; cold details load separately so read failures never hide success or reopen voting.
-- Optional abstain: `schools.enable_abstain` (or a rule's `allow_abstain`) shows a third judge option; when on, recommends only need to be ≤ quota, otherwise exactly = quota. `quotaStatus` in `voteRules.ts` mirrors `submit_ballot` — change both together.
+- Abstain (`schools.enable_abstain`): recommends ≤ quota, else = quota; `quotaStatus` mirrors `submit_ballot`.
