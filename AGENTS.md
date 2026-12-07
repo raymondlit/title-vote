@@ -36,3 +36,4 @@
 - Stress reports separate write acknowledgement from confirmation rendering, fail on recovered read errors, and verify persisted ballots before fixture cleanup; UI timeouts alone never imply lost votes.
 - Ballot read policies use uncorrelated membership sets and constant role gates to avoid per-item RLS work without widening access.
 - Exact server acceptance cancels stale in-flight session reads, then seeds account-scoped confirmation details and receipt; cold details load separately so read failures never hide success or reopen voting.
+- Optional abstain: `schools.enable_abstain` (or a rule's `allow_abstain`) shows a third judge option; when on, recommends only need to be ≤ quota, otherwise exactly = quota. `quotaStatus` in `voteRules.ts` mirrors `submit_ballot` — change both together.

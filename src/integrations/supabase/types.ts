@@ -492,6 +492,7 @@ export type Database = {
           color_scheme: string
           created_at: string
           display_mode: string
+          enable_abstain: boolean
           font_family: string
           font_scale: string
           id: string
@@ -504,6 +505,7 @@ export type Database = {
           short_name: string | null
           slug: string
           subtitle: string | null
+          vote_label_abstain: string
           vote_label_not_recommend: string
           vote_label_recommend: string
         }
@@ -514,6 +516,7 @@ export type Database = {
           color_scheme?: string
           created_at?: string
           display_mode?: string
+          enable_abstain?: boolean
           font_family?: string
           font_scale?: string
           id?: string
@@ -526,6 +529,7 @@ export type Database = {
           short_name?: string | null
           slug: string
           subtitle?: string | null
+          vote_label_abstain?: string
           vote_label_not_recommend?: string
           vote_label_recommend?: string
         }
@@ -535,6 +539,7 @@ export type Database = {
           color_scheme?: string
           created_at?: string
           display_mode?: string
+          enable_abstain?: boolean
           font_family?: string
           font_scale?: string
           id?: string
@@ -547,6 +552,7 @@ export type Database = {
           short_name?: string | null
           slug?: string
           subtitle?: string | null
+          vote_label_abstain?: string
           vote_label_not_recommend?: string
           vote_label_recommend?: string
         }

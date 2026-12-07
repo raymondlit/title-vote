@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import type { JudgeCandidate } from "@/lib/judgeOrder";
+type VotePick = "recommend" | "not_recommend" | "abstain";
 import { adjacentCandidateId, candidateScrollBehavior, voteKeyboardAction } from "@/lib/voteNav";
 
 type Props = {
@@ -13,14 +14,16 @@ type Props = {
   activeId: string | null;
   flashId: string | null;
   keyboardEnabled: boolean;
-  labels: { recommend: string; not_recommend: string };
+  labels: { recommend: string; not_recommend: string; abstain: string };
   onActivate: (id: string) => void;
-  onPick: (id: string, value: "recommend" | "not_recommend") => void;
+  onPick: (id: string, value: VotePick) => void;
   onPending: () => void;
   emptyText: string;
   onShowAll: () => void;
   /** Jump to the next undecided person after a first decision (default on). */
   autoAdvance?: boolean;
+  /** Show the third option (abstain). */
+  abstain?: boolean;
 };
 
 /** A single ordered DOM serves both the desktop table and touch-friendly narrow layout. */
@@ -45,7 +48,7 @@ export function VoteCandidateList(props: Props) {
   latest.current = props;
   const advanceFrom = useRef<string | null>(null);
   const activate = useCallback((id: string) => latest.current.onActivate(id), []);
-  const pick = useCallback((id: string, value: "recommend" | "not_recommend") => {
+  const pick = useCallback((id: string, value: VotePick) => {
     if (!latest.current.choices[id]) advanceFrom.current = id;
     latest.current.onPick(id, value);
   }, []);
@@ -61,6 +64,7 @@ export function VoteCandidateList(props: Props) {
       if (!action) return;
       event.preventDefault();
       if (action === "pending") return props.onPending();
+      if (action === "abstain" && !props.abstain) return;
       const ids = candidates.map((candidate) => candidate.id);
       if (action === "next" || action === "previous") {
         const id = adjacentCandidateId(ids, activeId, action === "next" ? 1 : -1);
@@ -112,7 +116,7 @@ export function VoteCandidateList(props: Props) {
             </td></tr> : null,
             <CandidateRow key={candidate.id} candidate={candidate} index={index} choice={props.choices[candidate.id]}
               active={activeId === candidate.id || props.flashId === candidate.id} showVotes={props.showVotes}
-              labels={props.labels} onActivate={activate} onPick={pick} registerRow={registerRow} />,
+              labels={props.labels} abstain={!!props.abstain} onActivate={activate} onPick={pick} registerRow={registerRow} />,
           ];
         })}
       </tbody>
@@ -126,13 +130,14 @@ type RowProps = {
   choice: string | undefined;
   active: boolean;
   showVotes: boolean;
-  labels: { recommend: string; not_recommend: string };
+  labels: { recommend: string; not_recommend: string; abstain: string };
   onActivate: (id: string) => void;
-  onPick: (id: string, value: "recommend" | "not_recommend") => void;
+  onPick: (id: string, value: VotePick) => void;
   registerRow: (id: string, element: HTMLTableRowElement | null) => void;
+  abstain: boolean;
 };
 
-const CandidateRow = memo(function CandidateRow({ candidate, index, choice, active, showVotes, labels, onActivate, onPick, registerRow }: RowProps) {
+const CandidateRow = memo(function CandidateRow({ candidate, index, choice, active, showVotes, labels, abstain, onActivate, onPick, registerRow }: RowProps) {
   return (
     <tr tabIndex={0} aria-label={`${candidate.full_name}，${choice ? labels[choice as keyof typeof labels] ?? "已表态" : "未表态"}`}
       ref={(element) => registerRow(candidate.id, element)}
@@ -147,10 +152,10 @@ const CandidateRow = memo(function CandidateRow({ candidate, index, choice, acti
       <td className="vote-candidate-detail break-words text-muted-foreground"><span className="vote-mobile-label">现职称：</span>{candidate.current_title ?? "—"}</td>
       {showVotes ? <td className="vote-candidate-detail"><span className="vote-mobile-label">学科组推荐票：</span>{candidate.agree_votes ?? 0}{candidate.total_votes ? ` / ${candidate.total_votes}` : ""}</td> : null}
       <td className="vote-candidate-actions">
-        <div role="group" aria-label={`${candidate.full_name} 表决`} className="grid grid-cols-2 border">
-          {(["recommend", "not_recommend"] as const).map((option) => <Button key={option} variant="ghost" aria-pressed={choice === option} data-choice={option}
+        <div role="group" aria-label={`${candidate.full_name} 表决`} className={`grid border ${abstain ? "grid-cols-3" : "grid-cols-2"}`}>
+          {(abstain ? (["recommend", "not_recommend", "abstain"] as const) : (["recommend", "not_recommend"] as const)).map((option) => <Button key={option} variant="ghost" aria-pressed={choice === option} data-choice={option}
             onClick={() => onPick(candidate.id, option)}
-            className={`vote-choice min-h-11 h-auto min-w-0 whitespace-normal rounded-none px-3 py-2 [&+&]:border-l ${choice === option ? option === "recommend" ? "bg-vote-recommend-bg text-vote-recommend hover:bg-vote-recommend-bg hover:text-vote-recommend ring-1 ring-inset ring-vote-recommend/50" : "bg-vote-reject-bg text-vote-reject hover:bg-vote-reject-bg hover:text-vote-reject ring-1 ring-inset ring-vote-reject/50" : "text-muted-foreground"}`}>
+            className={`vote-choice min-h-11 h-auto min-w-0 whitespace-normal rounded-none px-3 py-2 [&+&]:border-l ${choice === option ? option === "recommend" ? "bg-vote-recommend-bg text-vote-recommend hover:bg-vote-recommend-bg hover:text-vote-recommend ring-1 ring-inset ring-vote-recommend/50" : option === "abstain" ? "bg-muted text-foreground hover:bg-muted ring-1 ring-inset ring-foreground/30" : "bg-vote-reject-bg text-vote-reject hover:bg-vote-reject-bg hover:text-vote-reject ring-1 ring-inset ring-vote-reject/50" : "text-muted-foreground"}`}>
             {labels[option]}
           </Button>)}
         </div>

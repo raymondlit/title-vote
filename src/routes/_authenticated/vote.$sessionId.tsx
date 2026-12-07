@@ -12,6 +12,8 @@ import { effectiveRoundRule, fetchAllBallotItems } from "@/lib/rounds";
 import { voteLabels } from "@/lib/voteLabels";
 import { createDraftSaver, saveVoteDraft } from "@/lib/voteDraft";
 import { ballotItemsKey } from "@/lib/ballotReceipt";
+import { abstainEnabled } from "@/lib/voteLabels";
+import { quotaStatus } from "@/lib/voteRules";
 import { fillRemainingRejected, matchesFilter, nextPendingId, type VoteFilter } from "@/lib/voteNav";
 import { Button } from "@/components/ui/button";
 import { Crosshair, Type, Minus, Plus, CheckCircle2 } from "lucide-react";
@@ -280,7 +282,8 @@ function VotePage() {
     groupId ? (data.groupNames[groupId] ?? "未分组") : "未分组";
   const maxRecommend = rule?.max_recommend ?? 0;
   const overLimit = maxRecommend > 0 && recommendCount > maxRecommend;
-  const underLimit = maxRecommend > 0 && recommendCount < maxRecommend;
+  const abstainOn = abstainEnabled(school, rule);
+  const underLimit = quotaStatus(recommendCount, maxRecommend, abstainOn) === "under";
   const remaining = maxRecommend > 0 ? maxRecommend - recommendCount : null;
   const missing = data.candidates.filter((c) => !choices[c.id]).length;
   const mustVoteAll = rule ? rule.require_all || !rule.allow_abstain : true;
@@ -309,6 +312,8 @@ function VotePage() {
         ? "border-vote-recommend/30 bg-vote-recommend-bg text-vote-recommend"
         : choice === "not_recommend"
           ? "border-vote-reject/30 bg-vote-reject-bg text-vote-reject"
+          : choice === "abstain"
+          ? "border-foreground/30 bg-muted text-foreground"
           : "border-border bg-muted text-muted-foreground";
     return (
       <>
@@ -412,7 +417,7 @@ function VotePage() {
     }
   }
 
-  function pick(candidateId: string, value: "recommend" | "not_recommend") {
+  function pick(candidateId: string, value: Choice) {
     if (saving) return;
     setLocatedId(candidateId);
     if (choices[candidateId] === value) {
@@ -482,6 +487,12 @@ function VotePage() {
       count: countReject,
       activeClass: "bg-vote-reject-bg text-vote-reject",
     },
+    ...(abstainOn ? [{
+      key: "abstain" as const,
+      label: labels.abstain,
+      count: data.candidates.filter((c) => choices[c.id] === "abstain").length,
+      activeClass: "bg-muted text-foreground",
+    }] : []),
   ];
 
   return (
@@ -491,7 +502,7 @@ function VotePage() {
         description={
           ((data.vs.round_number ?? 1) > 1 ? `第 ${data.vs.round_number} 轮 · ` : "") +
           (rule
-            ? `本场参评 ${data.candidates.length} 人，${labels.recommend}名额 ${maxRecommend} 人，实时显示剩余名额，超出名额无法提交。${mustVoteAll ? "须对每位评审对象表态。" : ""}`
+            ? `本场参评 ${data.candidates.length} 人，${labels.recommend}名额 ${maxRecommend} 人，实时显示剩余名额，超出名额无法提交。${abstainOn ? `可选「${labels.abstain}」，${labels.recommend}人数不超过名额即可提交。` : ""}${mustVoteAll ? "须对每位评审对象表态。" : ""}`
             : `本场参评 ${data.candidates.length} 人，请对每位评审对象逐一表态后方可提交。`)
         }
       />
@@ -618,6 +629,7 @@ function VotePage() {
           totalCount={data.candidates.length}
           showGroups={showGroupHeaders} showVotes={hasGroupVotes}
           activeId={locatedId} flashId={flashId} labels={labels}
+          abstain={abstainOn}
           keyboardEnabled={!confirmOpen && !ruleOpen && !fillOpen && !overPick && !saving}
           onActivate={setLocatedId} onPick={pick} onPending={locateNextPending}
           emptyText={filter === "pending" ? "已全部表态" : "当前筛选下没有人员"}
@@ -712,7 +724,7 @@ function VotePage() {
               {labels.recommend}名额提醒
             </AlertDialogTitle>
             <AlertDialogDescription className="text-[12px] leading-loose tracking-[0.1em]">
-              本轮规则：须{labels.recommend} {maxRecommend} 人，剩余名额{" "}
+              本轮规则：{abstainOn ? "最多" : "须"}{labels.recommend} {maxRecommend} 人，剩余名额{" "}
               {Math.max(maxRecommend - recommendCount, 0)} 人。
               <br />
               若继续将超出名额{" "}
@@ -753,7 +765,7 @@ function VotePage() {
             </AlertDialogTitle>
             <AlertDialogDescription className="text-[12px] leading-loose tracking-[0.1em]">
               {rule
-                ? `本轮规则：须${labels.recommend} ${maxRecommend} 人，当前已${labels.recommend} ${recommendCount} 人，剩余名额 ${Math.max(maxRecommend - recommendCount, 0)} 人${
+                ? `本轮规则：${abstainOn ? "最多" : "须"}${labels.recommend} ${maxRecommend} 人，当前已${labels.recommend} ${recommendCount} 人，剩余名额 ${Math.max(maxRecommend - recommendCount, 0)} 人${
                     overLimit
                       ? `，已超出 ${recommendCount - maxRecommend} 人`
                       : underLimit

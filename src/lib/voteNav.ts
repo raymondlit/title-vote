@@ -1,11 +1,11 @@
 /** 评委投票页：表态状态筛选与「未表态人员快速定位」 */
-export type VoteFilter = "all" | "pending" | "recommend" | "not_recommend";
+export type VoteFilter = "all" | "pending" | "recommend" | "not_recommend" | "abstain";
 
 /** Only fill undecided members of this round, after its positive quota is exactly met. */
-export function fillRemainingRejected<T extends string>(ids: string[], choices: Record<string, T>, quota: number): Record<string, T | "not_recommend"> {
+export function fillRemainingRejected<T extends string, F extends string = "not_recommend">(ids: string[], choices: Record<string, T>, quota: number, fill: F = "not_recommend" as F): Record<string, T | F> {
   if (quota <= 0 || ids.filter(id => choices[id] === "recommend").length !== quota) return choices;
-  const next: Record<string, T | "not_recommend"> = { ...choices };
-  for (const id of ids) if (!next[id]) next[id] = "not_recommend";
+  const next: Record<string, T | F> = { ...choices };
+  for (const id of ids) if (!next[id]) next[id] = fill;
   return next;
 }
 
@@ -24,6 +24,7 @@ export function adjacentCandidateId(ids: string[], current: string | null, direc
 export function voteKeyboardAction(key: string) {
   if (key === "1") return "recommend";
   if (key === "2") return "not_recommend";
+  if (key === "3") return "abstain";
   if (key === "ArrowDown" || key.toLowerCase() === "j") return "next";
   if (key === "ArrowUp" || key.toLowerCase() === "k") return "previous";
   if (key === " ") return "pending";

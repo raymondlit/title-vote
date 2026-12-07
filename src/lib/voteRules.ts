@@ -1,3 +1,13 @@
+/**
+ * 推荐名额校验，与 submit_ballot 一致：未开启弃权须恰好等于名额；开启弃权后只要不超过名额即可。
+ */
+export function quotaStatus(recommends: number, max: number, abstainOn: boolean): "over" | "under" | null {
+  if (max <= 0) return null;
+  if (recommends > max) return "over";
+  if (!abstainOn && recommends < max) return "under";
+  return null;
+}
+
 export type VotingRuleRow = {
   category_id: string | null;
   group_id: string | null;

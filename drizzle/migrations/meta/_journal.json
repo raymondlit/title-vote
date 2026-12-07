@@ -169,6 +169,13 @@
       "when": 1796360604562,
       "tag": "0023_preserve_nested_ballot_visibility",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796645364671,
+      "tag": "0024_optional_abstain_option",
+      "breakpoints": true
     }
   ]
 }

@@ -43,6 +43,8 @@ function RulesPage() {
   const { data: school } = useSchool(session?.schoolId);
   const [labelRecommend, setLabelRecommend] = useState("推荐");
   const [labelNotRecommend, setLabelNotRecommend] = useState("不推荐");
+  const [enableAbstain, setEnableAbstain] = useState(false);
+  const [labelAbstain, setLabelAbstain] = useState("弃权");
   const [savingLabels, setSavingLabels] = useState(false);
 
   useEffect(() => {
@@ -50,20 +52,23 @@ function RulesPage() {
     const l = voteLabels(school);
     setLabelRecommend(l.recommend);
     setLabelNotRecommend(l.not_recommend);
+    setLabelAbstain(l.abstain);
+    setEnableAbstain(!!school.enable_abstain);
   }, [school]);
 
   async function saveLabels() {
     if (!session?.schoolId) return;
     const a = labelRecommend.trim();
     const b = labelNotRecommend.trim();
-    if (!a || !b) {
-      toast.error("两个选项名称都不能为空");
+    const c = labelAbstain.trim();
+    if (!a || !b || (enableAbstain && !c)) {
+      toast.error("选项名称不能为空");
       return;
     }
     setSavingLabels(true);
     const { error } = await supabase
       .from("schools")
-      .update({ vote_label_recommend: a, vote_label_not_recommend: b })
+      .update({ vote_label_recommend: a, vote_label_not_recommend: b, enable_abstain: enableAbstain, vote_label_abstain: c || "弃权" })
       .eq("id", session.schoolId);
     setSavingLabels(false);
     if (error) {
@@ -122,7 +127,7 @@ function RulesPage() {
         <Panel>
           <h2 className="mb-2 text-[12px] tracking-[0.2em] text-muted-foreground">投票选项名称</h2>
           <p className="mb-6 text-[11px] leading-loose tracking-[0.1em] text-muted-foreground">
-            评委端仅保留两个表决选项，名称可按本校习惯修改（如「同意 / 不同意」），确认单与结果统计同步更新。
+            评委端默认两个表决选项，名称可按本校习惯修改（如「同意 / 不同意」），确认单与结果统计同步更新。勾选第三个选项后，评委可选择弃权，推荐人数不超过规定名额即可提交；不勾选时推荐人数须等于名额。
           </p>
           <div className="grid gap-6 md:grid-cols-2">
             <div className="space-y-2">
@@ -144,6 +149,21 @@ function RulesPage() {
                 maxLength={10}
                 className="h-10 rounded-none border-0 border-b px-0 text-[13px]"
               />
+            </div>
+            <div className="space-y-2 md:col-span-2">
+              <label className="flex items-center gap-2 text-[12px] tracking-[0.12em]">
+                <input type="checkbox" checked={enableAbstain} onChange={(e) => setEnableAbstain(e.target.checked)} />
+                启用选项三（弃权，不计入推荐名额）
+              </label>
+              {enableAbstain ? (
+                <Input
+                  aria-label="选项三名称"
+                  value={labelAbstain}
+                  onChange={(e) => setLabelAbstain(e.target.value)}
+                  maxLength={10}
+                  className="h-10 rounded-none border-0 border-b px-0 text-[13px] md:max-w-[calc(50%-0.75rem)]"
+                />
+              ) : null}
             </div>
           </div>
           <Button
