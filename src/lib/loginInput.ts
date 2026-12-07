@@ -18,3 +18,12 @@ export function isTransientLoginError(error: { status?: number | undefined; mess
     /network|fetch|timeout|AuthRetryableFetchError/i.test(`${error.name ?? ""} ${error.message ?? ""}`)
   );
 }
+
+/** Busy auth endpoints need a wider retry window than a transient Wi-Fi blip. */
+export function loginRetryDelay(attempt: number, busy: boolean, random = Math.random()) {
+  const jitter = Math.min(1, Math.max(0, random));
+  const round = Math.min(2, Math.max(0, attempt));
+  return busy
+    ? Math.round((1500 + jitter * 2000) * 2 ** round)
+    : Math.round(700 * (round + 1) + jitter * 600);
+}

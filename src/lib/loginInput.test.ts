@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizePassword, isTransientLoginError } from "./loginInput";
+import { normalizePassword, isTransientLoginError, loginRetryDelay } from "./loginInput";
 import { directSessionId } from "./judgeSessions";
 
 describe("登录输入兼容", () => {
@@ -9,6 +9,14 @@ describe("登录输入兼容", () => {
   it("网络瞬断可重试，密码错误不可重试", () => {
     expect(isTransientLoginError({ name: "AuthRetryableFetchError", message: "Failed to fetch" })).toBe(true);
     expect(isTransientLoginError({ status: 400, message: "Invalid login credentials" })).toBe(false);
+  });
+  it("限流后扩大错峰窗口而不拖慢首次登录", () => {
+    expect(loginRetryDelay(0, true, 0)).toBe(1500);
+    expect(loginRetryDelay(0, true, 1)).toBe(3500);
+    expect(loginRetryDelay(2, true, 0)).toBe(6000);
+    expect(loginRetryDelay(2, true, 1)).toBe(14000);
+    expect(loginRetryDelay(0, false, 0)).toBe(700);
+    expect(loginRetryDelay(2, false, 1)).toBe(2700);
   });
 });
 

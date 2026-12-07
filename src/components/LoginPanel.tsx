@@ -5,7 +5,7 @@ import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { accountToEmail, normalizeAccount } from "@/lib/account";
-import { normalizePassword, isTransientLoginError } from "@/lib/loginInput";
+import { normalizePassword, isTransientLoginError, loginRetryDelay } from "@/lib/loginInput";
 import { directSessionId, fetchJudgeSessions } from "@/lib/judgeSessions";
 import { fetchSession } from "@/lib/session";
 import { Button } from "@/components/ui/button";
@@ -104,13 +104,13 @@ export function LoginPanel({ title, subtitle, logoUrl, accent, hint, appearance 
           // Venue Wi-Fi blips throw before a response; retry like a busy server.
           if (attempt === 3) throw err;
           setStage("retrying");
-          await new Promise((r) => setTimeout(r, 700 * (attempt + 1) + Math.random() * 600));
+          await new Promise((r) => setTimeout(r, loginRetryDelay(attempt, false)));
           continue;
         }
         const retryable = result.error && (isBusyError(result.error) || isTransientLoginError(result.error));
         if (!retryable || attempt === 3) break;
         setStage("retrying");
-        await new Promise((r) => setTimeout(r, 700 * (attempt + 1) + Math.random() * 600));
+        await new Promise((r) => setTimeout(r, loginRetryDelay(attempt, result.error ? isBusyError(result.error) : false)));
       }
     } catch {
       setStage("idle");
