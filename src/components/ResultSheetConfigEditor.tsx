@@ -155,7 +155,7 @@ export function ResultSheetConfigEditor({ value, onChange, onSave, saving }: Pro
         </div>
         <div className="space-y-3">
           {value.signatures.map((signature) => (
-            <div key={signature.id} className="grid items-end gap-3 border p-4 md:grid-cols-[1fr_120px_120px_40px]">
+            <div key={signature.id} className="grid items-end gap-3 border p-4 md:grid-cols-[1fr_100px_minmax(0,220px)_100px_40px]">
               <Field label="签字名称">
                 <Input
                   value={signature.label}
@@ -187,6 +187,45 @@ export function ResultSheetConfigEditor({ value, onChange, onSave, saving }: Pro
                   className="rounded-none"
                 />
               </Field>
+              <div className="space-y-2">
+                <label className="flex items-center gap-2 text-[11px] tracking-[0.12em] text-muted-foreground">
+                  <Checkbox
+                    checked={signature.slots === true}
+                    onCheckedChange={(checked) =>
+                      patch({
+                        signatures: value.signatures.map((item) =>
+                          item.id === signature.id
+                            ? { ...item, slots: checked === true, slotOffset: item.slotOffset ?? 2 }
+                            : item,
+                        ),
+                      })
+                    }
+                  />
+                  按评委人数断线（每行5格）
+                </label>
+                {signature.slots ? (
+                  <label className="flex items-center gap-2 text-[11px] tracking-[0.12em] text-muted-foreground">
+                    扣除已单独签字
+                    <Input
+                      type="number"
+                      min={0}
+                      max={10}
+                      value={signature.slotOffset ?? 0}
+                      onChange={(event) =>
+                        patch({
+                          signatures: value.signatures.map((item) =>
+                            item.id === signature.id
+                              ? { ...item, slotOffset: Math.min(10, Math.max(0, Math.floor(Number(event.target.value) || 0))) }
+                              : item,
+                          ),
+                        })
+                      }
+                      className="h-8 w-16 rounded-none"
+                    />
+                    人
+                  </label>
+                ) : null}
+              </div>
               <label className="flex h-9 items-center gap-2 text-[11px] tracking-[0.12em] text-muted-foreground">
                 <Checkbox
                   checked={signature.showDate}
