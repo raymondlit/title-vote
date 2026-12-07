@@ -116,6 +116,7 @@ function BrandingPage() {
   const [colorScheme, setColorScheme] = useState("minimal");
   const [displayMode, setDisplayMode] = useState("light");
   const [layoutDensity, setLayoutDensity] = useState("standard");
+  const [floatingStatus, setFloatingStatus] = useState(false);
   const [saving, setSaving] = useState(false);
   const [origin, setOrigin] = useState("");
   useEffect(() => setOrigin(window.location.origin), []);
@@ -131,6 +132,7 @@ function BrandingPage() {
     setColorScheme(school.color_scheme);
     setDisplayMode(school.display_mode);
     setLayoutDensity(school.layout_density);
+    setFloatingStatus(!!school.enable_floating_vote_status);
   }, [school]);
 
   async function uploadLogo(file: File) {
@@ -161,6 +163,7 @@ function BrandingPage() {
         color_scheme: colorScheme,
         display_mode: displayMode,
         layout_density: layoutDensity,
+        enable_floating_vote_status: floatingStatus,
       })
       .eq("id", school.id);
     setSaving(false);
@@ -236,6 +239,15 @@ function BrandingPage() {
                   <span>75%</span><span>100% 标准</span><span>300%</span>
                 </div>
               </div>
+              <label className="mt-7 flex items-start gap-3 text-[12px] tracking-[0.1em]">
+                <input type="checkbox" className="mt-1" checked={floatingStatus} onChange={(e) => setFloatingStatus(e.target.checked)} />
+                <span>
+                  评委端跟随鼠标显示投票情况
+                  <span className="mt-1 block text-[11px] leading-relaxed text-muted-foreground">
+                    开启后，电脑端名单超过 20 人时，鼠标旁会显示名额与进度小窗；默认关闭，避免遮挡名单与表决按钮。页面顶部的进度栏始终显示。
+                  </span>
+                </span>
+              </label>
               {colorScheme === "custom" ? (
                 <div className="mt-7 space-y-2">
                   <Label className="text-[11px] tracking-[0.2em] text-muted-foreground">自定义强调色</Label>

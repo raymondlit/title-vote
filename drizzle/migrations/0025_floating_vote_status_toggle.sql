@@ -1,0 +1,1 @@
+ALTER TABLE public.schools ADD COLUMN IF NOT EXISTS enable_floating_vote_status boolean NOT NULL DEFAULT false;

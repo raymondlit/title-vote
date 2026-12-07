@@ -493,6 +493,7 @@ export type Database = {
           created_at: string
           display_mode: string
           enable_abstain: boolean
+          enable_floating_vote_status: boolean
           font_family: string
           font_scale: string
           id: string
@@ -517,6 +518,7 @@ export type Database = {
           created_at?: string
           display_mode?: string
           enable_abstain?: boolean
+          enable_floating_vote_status?: boolean
           font_family?: string
           font_scale?: string
           id?: string
@@ -540,6 +542,7 @@ export type Database = {
           created_at?: string
           display_mode?: string
           enable_abstain?: boolean
+          enable_floating_vote_status?: boolean
           font_family?: string
           font_scale?: string
           id?: string

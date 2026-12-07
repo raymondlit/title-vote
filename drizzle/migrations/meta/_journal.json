@@ -176,6 +176,13 @@
       "when": 1796645364671,
       "tag": "0024_optional_abstain_option",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796646822462,
+      "tag": "0025_floating_vote_status_toggle",
+      "breakpoints": true
     }
   ]
 }

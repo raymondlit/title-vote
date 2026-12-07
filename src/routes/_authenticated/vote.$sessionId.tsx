@@ -287,7 +287,7 @@ function VotePage() {
   const remaining = maxRecommend > 0 ? maxRecommend - recommendCount : null;
   const missing = data.candidates.filter((c) => !choices[c.id]).length;
   const mustVoteAll = rule ? rule.require_all || !rule.allow_abstain : true;
-  const showFloatingRule = data.candidates.length > 20;
+  const showFloatingRule = Boolean(school?.enable_floating_vote_status) && data.candidates.length > 20;
   const overReason =
     maxRecommend > 0 && overLimit
       ? `${labels.recommend}人数超出名额：名额 ${maxRecommend} 人，已选 ${recommendCount} 人，超出 ${recommendCount - maxRecommend} 人，请改回 ${labels.recommend}后再提交`
