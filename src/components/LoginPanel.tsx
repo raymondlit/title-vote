@@ -110,7 +110,8 @@ export function LoginPanel({ title, subtitle, logoUrl, accent, hint, appearance 
         const retryable = result.error && (isBusyError(result.error) || isTransientLoginError(result.error));
         if (!retryable || attempt === 3) break;
         setStage("retrying");
-        await new Promise((r) => setTimeout(r, loginRetryDelay(attempt, result.error ? isBusyError(result.error) : false)));
+        const busy = result?.error ? isBusyError(result.error) : false;
+        await new Promise((r) => setTimeout(r, loginRetryDelay(attempt, busy)));
       }
     } catch {
       setStage("idle");
