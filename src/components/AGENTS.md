@@ -1,0 +1,3 @@
+# Meeting tools
+- The meeting projection reads only scoped ballot judge IDs on its own authenticated page, never candidate vote totals or credentials, so projecting progress cannot disclose choices.
+- Individual credential slips reuse the school-authorized password-book function and encode only the public school login URL in QR codes; keep passwords in component memory and clear by unmounting on close.

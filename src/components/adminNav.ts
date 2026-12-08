@@ -9,4 +9,5 @@ export const ADMIN_NAV: NavItem[] = [
   { to: "/admin/rules", label: "投票规则", permission: "groups_rules" },
   { to: "/admin/sessions", label: "投票场次", permission: "groups_rules" },
   { to: "/admin/results", label: "投票结果", permission: "results" },
+  { to: "/admin/monitor", label: "会场投屏", permission: "results" },
 ];

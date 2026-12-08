@@ -21,6 +21,8 @@ import {
 import { importJudges, deleteJudge, getJudgePasswordBook, createJudge } from "@/lib/admin.functions";
 import { useSession, useSchool } from "@/lib/session";
 import { useConfirm } from "@/components/ConfirmDialog";
+import { JudgeCredentialSlip } from "@/components/JudgeCredentialSlip";
+import { QrCode } from "lucide-react";
 
 const JUDGE_PAGE_SIZES = [10, 20, 40, 100] as const;
 
@@ -62,6 +64,7 @@ function JudgesPage() {
     { full_name: string; username: string; password: string | null }[]
   >([]);
   const [showAdd, setShowAdd] = useState(false);
+  const [slipJudgeId, setSlipJudgeId] = useState<string | null>(null);
   const [committeeSearch, setCommitteeSearch] = useState("");
   const [committeeGroup, setCommitteeGroup] = useState("");
   const [committeePageSize, setCommitteePageSize] = useState(10);
@@ -474,6 +477,7 @@ ${rows}</table>
 
   return (
     <Shell nav={ADMIN_NAV}>
+      {slipJudgeId && <JudgeCredentialSlip judgeId={slipJudgeId} schoolName={school.data?.name ?? ""} slug={schoolSlug ?? ""} onClose={() => setSlipJudgeId(null)} />}
       <PageTitle
         title="评委管理"
         description="上传 Excel 或 CSV 名单（需含「姓名」列，可含工号、单位、职称、电话），系统会为每位评委生成账号与一次性密码。"
@@ -828,6 +832,7 @@ ${rows}</table>
                 <span className="w-20">{j.full_name}</span>
                 <span className="w-40 text-muted-foreground">{j.unit ?? "—"}</span>
                 <span className="w-32 text-muted-foreground">{j.username}</span>
+                <Button variant="outline" size="sm" disabled={!schoolSlug} onClick={() => setSlipJudgeId(j.id)} aria-label={`查看${j.full_name}的应急凭条`}><QrCode /> 应急凭条</Button>
                 <select
                   value={j.committee_role}
                   onChange={(e) =>

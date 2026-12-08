@@ -1,9 +1,9 @@
 import { categoriesQueryOptions, groupsQueryOptions, METADATA_CACHE } from "@/lib/metadata";
 import { createBatchedTask } from "@/lib/batchedTask";
 import { useEffect, useMemo, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, Download, Eye, Printer, Settings2 } from "lucide-react";
+import { Archive, Download, Eye, Printer, Settings2, Monitor } from "lucide-react";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { PasswordConfirmDialog } from "@/components/PasswordConfirmDialog";
 import { useServerFn } from "@tanstack/react-start";
@@ -625,14 +625,10 @@ function ResultsPage() {
                 )}
               </SelectContent>
             </Select>
-            <Button
-              type="button"
-              variant="outline"
-              className="rounded-none"
-              onClick={() => setShowConfig((open) => !open)}
-            >
-              <Settings2 /> {showConfig ? "收起确认单配置" : "配置确认单"}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" asChild><Link to="/admin/monitor" search={{ session: sessionId }}><Monitor /> 会场投屏</Link></Button>
+              <Button type="button" variant="outline" className="rounded-none" onClick={() => setShowConfig((open) => !open)}><Settings2 /> {showConfig ? "收起确认单配置" : "配置确认单"}</Button>
+            </div>
           </div>
         </Panel>
 
