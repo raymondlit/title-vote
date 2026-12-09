@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useJudgePresence, type PresenceStage } from "@/lib/judgePresence";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -186,6 +187,9 @@ function VotePage() {
   const [savedChoices, setSavedChoices] = useState<Record<string, Choice> | null>(null);
   const alreadySubmitted = !!data?.ballot;
   const draftSaving = !pending && !alreadySubmitted && savedChoices !== choices;
+  const presenceStage: PresenceStage | null = !data?.vs || alreadySubmitted ? null
+    : pending || (data.candidates.length > 0 && data.candidates.every(c => choices[c.id])) ? "filled" : "browsing";
+  useJudgePresence(sessionId, data?.judge?.id, presenceStage);
 
   useEffect(() => {
     if (!draftKey) return;

@@ -50,6 +50,8 @@
   --color-vote-recommend-bg: var(--vote-recommend-bg);
   --color-vote-reject: var(--vote-reject);
   --color-vote-reject-bg: var(--vote-reject-bg);
+  --color-vote-pending: var(--vote-pending);
+  --color-vote-pending-bg: var(--vote-pending-bg);
 }
 
 :root {
@@ -91,6 +93,8 @@
   --vote-recommend-bg: oklch(0.95 0.025 148);
   --vote-reject: oklch(0.5 0.14 28);
   --vote-reject-bg: oklch(0.95 0.025 28);
+  --vote-pending: oklch(0.5 0.11 75);
+  --vote-pending-bg: oklch(0.96 0.04 85);
 }
 
 .school-theme,
@@ -163,6 +167,8 @@
   --border: oklch(1 0 0 / 14%);
   --input: oklch(1 0 0 / 18%);
   --vote-recommend: oklch(0.75 0.11 148);
+  --vote-pending: oklch(0.8 0.12 85);
+  --vote-pending-bg: oklch(0.3 0.05 80);
   --vote-recommend-bg: oklch(0.3 0.04 148);
   --vote-reject: oklch(0.75 0.12 28);
   --vote-reject-bg: oklch(0.3 0.04 28);

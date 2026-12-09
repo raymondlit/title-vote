@@ -183,6 +183,13 @@
       "when": 1796646822462,
       "tag": "0025_floating_vote_status_toggle",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796779743829,
+      "tag": "0026_migration",
+      "breakpoints": true
     }
   ]
 }

@@ -5,6 +5,7 @@ import { Check, Maximize, Minimize, RefreshCw, ArrowLeft, LockKeyhole } from "lu
 import { supabase } from "@/integrations/supabase/client";
 import { useSession, useSchool } from "@/lib/session";
 import { meetingProgress } from "@/lib/meetingProgress";
+import { judgeStatus, judgeStatusHint, judgeStatusLabel, type JudgeStatus } from "@/lib/judgePresence";
 import { createBatchedTask } from "@/lib/batchedTask";
 import { SchoolAppearance } from "@/components/SchoolAppearance";
 import { Button } from "@/components/ui/button";
@@ -57,6 +58,14 @@ function MeetingMonitor() {
       return (data ?? []).map(b => b.judge_id);
     },
   });
+  const presence = useQuery({ queryKey: ["meeting-presence", schoolId, search.session], enabled: allowed && !!current,
+    refetchInterval: () => document.visibilityState === "visible" ? 10000 : false,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("judge_presence").select("judge_id,stage,last_seen_at").eq("session_id", search.session);
+      if (error) throw error;
+      return new Map((data ?? []).map(p => [p.judge_id, p]));
+    },
+  });
   useEffect(() => {
     if (!allowed || !current) return;
     const refresh = createBatchedTask(() => { void queryClient.invalidateQueries({ queryKey: ["meeting-submitted", schoolId, current.id] }); }, 2000);
@@ -73,7 +82,17 @@ function MeetingMonitor() {
     catch { /* The full-page view remains usable if fullscreen is denied. */ }
   }
   const progress = current ? meetingProgress(judges.data ?? [], current, submitted.data ?? []) : null;
-  const error = sessions.error || judges.error || submitted.error;
+  const error = sessions.error || judges.error || submitted.error || presence.error;
+  const now = presence.dataUpdatedAt || Date.now();
+  const statusOf = (id: string, done: boolean): JudgeStatus => judgeStatus(done, presence.data?.get(id), now);
+  const counts = progress ? progress.seats.reduce((acc, j) => { acc[statusOf(j.id, j.submitted)] += 1; return acc; }, { offline: 0, browsing: 0, filled: 0, submitted: 0 } as Record<JudgeStatus, number>) : null;
+  const [statusFilter, setStatusFilter] = useState<JudgeStatus | null>(null);
+  const tone: Record<JudgeStatus, string> = {
+    offline: "border-dashed border-border bg-background text-muted-foreground",
+    browsing: "border-border bg-card text-foreground",
+    filled: "border-vote-pending/40 bg-vote-pending-bg text-vote-pending",
+    submitted: "border-vote-recommend/30 bg-vote-recommend-bg text-vote-recommend",
+  };
   const loading = judges.isPending || submitted.isPending;
   return <SchoolAppearance settings={school}>
     <div ref={surface} className="min-h-dvh overflow-auto bg-background text-foreground">
@@ -104,8 +123,9 @@ function MeetingMonitor() {
                 </div>
                 <dl className="grid grid-cols-3 gap-4 text-center"><div><dt className="text-muted-foreground">应投评委</dt><dd className="mt-3 text-4xl tabular-nums">{progress.total}</dd></div><div><dt className="text-vote-recommend">已提交</dt><dd className="mt-3 text-4xl tabular-nums">{progress.done}</dd></div><div><dt className="text-muted-foreground">未提交</dt><dd className="mt-3 text-4xl tabular-nums">{progress.pending}</dd></div></dl>
               </section>
-              <section className="py-8"><div className="mb-6 flex flex-wrap items-center justify-between gap-3"><h3 className="text-lg">评委提交状态</h3><div className="flex items-center gap-3"><Button variant={pendingOnly ? "default" : "outline"} aria-pressed={pendingOnly} onClick={() => setPendingOnly(v => !v)}>仅看未提交</Button><Button variant="ghost" size="icon" title="刷新进度" aria-label="刷新进度" disabled={submitted.isFetching} onClick={() => void submitted.refetch()}><RefreshCw /></Button></div></div>
-                <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">{progress.seats.filter(j => !pendingOnly || !j.submitted).map(j => <div key={j.id} className={`flex min-h-24 items-center justify-between gap-3 rounded-sm border p-4 ${j.submitted ? "border-vote-recommend/30 bg-vote-recommend-bg text-vote-recommend" : "border-border bg-card text-foreground"}`}><span className="break-words text-lg">{j.name}</span><span className="flex shrink-0 items-center gap-1 text-sm">{j.submitted && <Check className="size-4" />}{j.submitted ? "已提交" : "未提交"}</span></div>)}</div>
+              <section className="py-8"><div className="mb-6 flex flex-wrap items-center justify-between gap-3"><h3 className="text-lg">评委提交状态</h3><div className="flex items-center gap-3"><Button variant={pendingOnly ? "default" : "outline"} aria-pressed={pendingOnly} onClick={() => { setStatusFilter(null); setPendingOnly(v => !v); }}>仅看未提交</Button><Button variant="ghost" size="icon" title="刷新进度" aria-label="刷新进度" disabled={submitted.isFetching} onClick={() => { void submitted.refetch(); void presence.refetch(); }}><RefreshCw /></Button></div></div>
+                {counts && <div className="mb-5 flex flex-wrap gap-2" role="group" aria-label="按状态筛选">{(["offline","browsing","filled","submitted"] as JudgeStatus[]).map(k => <Button key={k} variant={statusFilter === k ? "default" : "outline"} size="sm" aria-pressed={statusFilter === k} onClick={() => { setPendingOnly(false); setStatusFilter(v => v === k ? null : k); }}>{judgeStatusLabel[k]} <span className="tabular-nums">{counts[k]}</span></Button>)}</div>}
+                <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">{progress.seats.map(j => ({ ...j, status: statusOf(j.id, j.submitted) })).filter(j => (!pendingOnly || !j.submitted) && (!statusFilter || j.status === statusFilter)).map(j => <div key={j.id} data-testid="judge-status-card" className={`flex min-h-24 flex-col justify-between gap-2 rounded-sm border p-4 ${tone[j.status]}`}><span className="break-words text-lg">{j.name}</span><span className="flex items-center justify-between gap-2 text-sm"><span className="flex items-center gap-1">{j.status === "submitted" && <Check className="size-4" />}{judgeStatusLabel[j.status]}</span><span className="text-xs opacity-75">{judgeStatusHint[j.status]}</span></span></div>)}</div>
                 {progress.total === 0 ? <p className="py-6 text-muted-foreground">本场暂无符合范围的评委。</p> : pendingOnly && progress.pending === 0 ? <p className="py-6 text-vote-recommend">全体评委已提交。</p> : null}
                 <p className="mt-6 text-sm text-muted-foreground">{error ? "等待恢复更新" : submitted.isFetching ? "正在更新…" : `最近更新：${new Date(submitted.dataUpdatedAt).toLocaleTimeString("zh-CN")}`}</p>
               </section>

@@ -221,6 +221,43 @@ export type Database = {
           },
         ]
       }
+      judge_presence: {
+        Row: {
+          judge_id: string
+          last_seen_at: string
+          session_id: string
+          stage: string
+        }
+        ComputedFields: never
+        Insert: {
+          judge_id: string
+          last_seen_at?: string
+          session_id: string
+          stage: string
+        }
+        Update: {
+          judge_id?: string
+          last_seen_at?: string
+          session_id?: string
+          stage?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "judge_presence_judge_id_fkey"
+            columns: ["judge_id"]
+            isOneToOne: false
+            referencedRelation: "judges"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "judge_presence_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "vote_sessions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       judges: {
         Row: {
           committee_role: Database["public"]["Enums"]["committee_role"]
