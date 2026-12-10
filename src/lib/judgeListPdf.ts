@@ -12,8 +12,8 @@ export type ListLine =
       kind: "row";
       no: number;
       name: string;
-      unit: string;
-      title: string;
+      category: string;
+      notes: string;
       votes: string;
     };
 
@@ -32,7 +32,8 @@ export function paginateLines(lines: ListLine[]): ListLine[][] {
   let used = 0;
   let cap = usable - TITLE_H;
   for (let i = 0; i < lines.length; i++) {
-    const l = lines[i]!;
+    const l = lines[i];
+    if (!l) continue;
     const need = lineH(l) + (l.kind === "group" ? ROW_H : 0); // 组标题至少带一行
     if (cur.length > 0 && used + need > cap) {
       pages.push(cur);
@@ -59,12 +60,13 @@ function clip(ctx: CanvasRenderingContext2D, text: string, maxW: number) {
 
 function drawPage(
   lines: ListLine[],
-  opts: { title: string; subtitle: string; first: boolean; pageNo: number; pageCount: number },
+  opts: { title: string; subtitle: string; first: boolean; pageNo: number; pageCount: number; showNotes?: boolean },
 ) {
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(A4.w * PX);
   canvas.height = Math.round(A4.h * PX);
-  const ctx = canvas.getContext("2d")!;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("无法生成名单画布");
   ctx.scale(PX, PX);
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, A4.w, A4.h);
@@ -84,7 +86,7 @@ function drawPage(
     y += TITLE_H;
   }
 
-  const cols = { no: left, name: left + 12, unit: left + 44, title: left + 118, votes: right };
+  const cols = { no: left, name: left + 12, category: left + 44, notes: left + 89, votes: right };
   const hr = (yy: number, color = "#d8d6d0") => {
     ctx.strokeStyle = color;
     ctx.lineWidth = 0.2;
@@ -98,8 +100,8 @@ function drawPage(
   ctx.font = `400 2.8px ${FONT}`;
   ctx.fillText("序号", cols.no, y + 5);
   ctx.fillText("姓名", cols.name, y + 5);
-  ctx.fillText("单位", cols.unit, y + 5);
-  ctx.fillText("现职称", cols.title, y + 5);
+  ctx.fillText("推荐类别", cols.category, y + 5);
+  if (opts.showNotes) ctx.fillText("备注", cols.notes, y + 5);
   ctx.textAlign = "right";
   ctx.fillText("学科组推荐", cols.votes, y + 5);
   ctx.textAlign = "left";
@@ -124,8 +126,8 @@ function drawPage(
     ctx.fillText(clip(ctx, l.name, 30), cols.name, base);
     ctx.fillStyle = "#555";
     ctx.font = `400 3.2px ${FONT}`;
-    ctx.fillText(clip(ctx, l.unit, 70), cols.unit, base);
-    ctx.fillText(clip(ctx, l.title, 34), cols.title, base);
+    ctx.fillText(clip(ctx, l.category, opts.showNotes ? 41 : 90), cols.category, base);
+    if (opts.showNotes) ctx.fillText(clip(ctx, l.notes, 54), cols.notes, base);
     ctx.textAlign = "right";
     ctx.fillText(l.votes, cols.votes, base);
     ctx.textAlign = "left";
@@ -142,7 +144,7 @@ function drawPage(
 
 export async function buildJudgeListPdf(
   lines: ListLine[],
-  opts: { title: string; subtitle: string },
+  opts: { title: string; subtitle: string; showNotes?: boolean },
 ): Promise<Blob> {
   if (document.fonts?.ready) await document.fonts.ready;
   const { jsPDF } = await import("jspdf");

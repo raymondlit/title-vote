@@ -11,6 +11,7 @@ type Props = {
   groupNames: Record<string, string>;
   showGroups: boolean;
   showVotes: boolean;
+  showNotes: boolean;
   activeId: string | null;
   flashId: string | null;
   keyboardEnabled: boolean;
@@ -30,6 +31,7 @@ type Props = {
 export function VoteCandidateList(props: Props) {
   const rows = useRef(new Map<string, HTMLTableRowElement>());
   const { activeId, candidates } = props;
+  const columnCount = 3 + Number(props.showVotes) + Number(props.showNotes);
   const totalCount = props.totalCount ?? candidates.length;
   useEffect(() => {
     if (!activeId) return;
@@ -99,23 +101,24 @@ export function VoteCandidateList(props: Props) {
   return (
     <table className="vote-candidate-table w-full">
       <thead><tr className="hairline-b text-left text-muted-foreground">
-        <th className="font-normal">姓名</th><th className="font-normal">单位</th><th className="font-normal">现职称</th>
+        <th className="font-normal">姓名</th><th className="font-normal">推荐类别</th>
+        {props.showNotes ? <th className="font-normal">备注</th> : null}
         {props.showVotes ? <th className="font-normal">学科组推荐票</th> : null}
         <th className="font-normal">表决</th>
       </tr></thead>
       <tbody>
-        {candidates.length === 0 ? <tr><td colSpan={props.showVotes ? 5 : 4} className="py-10 text-center text-muted-foreground">
+        {candidates.length === 0 ? <tr><td colSpan={columnCount} className="py-10 text-center text-muted-foreground">
           {props.emptyText}<Button variant="link" onClick={props.onShowAll}>查看全部</Button>
         </td></tr> : null}
         {candidates.map((candidate, index) => {
           const previous = candidates[index - 1];
           const newGroup = props.showGroups && (!previous || previous.group_id !== candidate.group_id);
           return [
-            newGroup ? <tr key={`group-${candidate.id}`} className="vote-group-row bg-muted/60"><td colSpan={props.showVotes ? 5 : 4}>
+            newGroup ? <tr key={`group-${candidate.id}`} className="vote-group-row bg-muted/60"><td colSpan={columnCount}>
               {candidate.group_id ? props.groupNames[candidate.group_id] ?? "未分组" : "未分组"}
             </td></tr> : null,
             <CandidateRow key={candidate.id} candidate={candidate} index={index} choice={props.choices[candidate.id]}
-              active={activeId === candidate.id || props.flashId === candidate.id} showVotes={props.showVotes}
+              active={activeId === candidate.id || props.flashId === candidate.id} showVotes={props.showVotes} showNotes={props.showNotes}
               labels={props.labels} abstain={!!props.abstain} onActivate={activate} onPick={pick} registerRow={registerRow} />,
           ];
         })}
@@ -130,6 +133,7 @@ type RowProps = {
   choice: string | undefined;
   active: boolean;
   showVotes: boolean;
+  showNotes: boolean;
   labels: { recommend: string; not_recommend: string; abstain: string };
   onActivate: (id: string) => void;
   onPick: (id: string, value: VotePick) => void;
@@ -137,7 +141,7 @@ type RowProps = {
   abstain: boolean;
 };
 
-const CandidateRow = memo(function CandidateRow({ candidate, index, choice, active, showVotes, labels, abstain, onActivate, onPick, registerRow }: RowProps) {
+const CandidateRow = memo(function CandidateRow({ candidate, index, choice, active, showVotes, showNotes, labels, abstain, onActivate, onPick, registerRow }: RowProps) {
   return (
     <tr tabIndex={0} aria-label={`${candidate.full_name}，${choice ? labels[choice as keyof typeof labels] ?? "已表态" : "未表态"}`}
       ref={(element) => registerRow(candidate.id, element)}
@@ -148,8 +152,8 @@ const CandidateRow = memo(function CandidateRow({ candidate, index, choice, acti
         <span className="mr-2 text-muted-foreground tabular-nums">{index + 1}.</span>{candidate.full_name}
         {!choice ? <span aria-label="未表态" className="ml-2 inline-block h-2 w-2 rounded-full bg-primary" /> : null}
       </td>
-      <td className="vote-candidate-detail break-words text-muted-foreground"><span className="vote-mobile-label">单位：</span>{candidate.unit ?? "—"}</td>
-      <td className="vote-candidate-detail break-words text-muted-foreground"><span className="vote-mobile-label">现职称：</span>{candidate.current_title ?? "—"}</td>
+      <td className="vote-candidate-detail break-words text-muted-foreground"><span className="vote-mobile-label">推荐类别：</span>{candidate.category_name ?? "—"}</td>
+      {showNotes ? <td className="vote-candidate-detail whitespace-pre-wrap break-words text-muted-foreground"><span className="vote-mobile-label">备注：</span>{candidate.notes?.trim() || "—"}</td> : null}
       {showVotes ? <td className="vote-candidate-detail"><span className="vote-mobile-label">学科组推荐票：</span>{candidate.agree_votes ?? 0}{candidate.total_votes ? ` / ${candidate.total_votes}` : ""}</td> : null}
       <td className="vote-candidate-actions">
         <div role="group" aria-label={`${candidate.full_name} 表决`} className={`grid border ${abstain ? "grid-cols-3" : "grid-cols-2"}`}>

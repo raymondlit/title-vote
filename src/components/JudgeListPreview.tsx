@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { buildJudgeListPdf, downloadBlob, type ListLine } from "@/lib/judgeListPdf";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
-import { loadJudgeCandidates } from "@/lib/judgeOrder";
+import { hasCandidateNotes, loadJudgeCandidates } from "@/lib/judgeOrder";
 import {
   Dialog,
   DialogContent,
@@ -35,10 +35,14 @@ export function JudgeListPreview({
   const { data, isLoading } = useQuery({
     queryKey: ["judge-list-preview", session?.id],
     enabled: !!session,
-    queryFn: () => loadJudgeCandidates(supabase, session!),
+    queryFn: () => {
+      if (!session) throw new Error("请选择投票场次");
+      return loadJudgeCandidates(supabase, session);
+    },
   });
 
   const list = data?.candidates ?? [];
+  const showNotes = hasCandidateNotes(list);
   const multiGroup = new Set(list.map((c) => c.group_id ?? "none")).size > 1;
   const groupLabel = (id: string | null) => (id ? (data?.groupNames[id] ?? "未分组") : "未分组");
   const groupCounts = new Map<string, number>();
@@ -61,13 +65,14 @@ export function JudgeListPreview({
           kind: "row",
           no: i + 1,
           name: c.full_name,
-          unit: c.unit ?? "—",
-          title: c.current_title ?? "—",
+          category: c.category_name ?? "—",
+          notes: c.notes?.trim() || "",
           votes: c.agree_votes != null ? `${c.agree_votes}/${c.total_votes ?? "—"}` : "",
         });
       });
       const stamp = new Date().toLocaleString("zh-CN", { hour12: false });
       const blob = await buildJudgeListPdf(lines, {
+        showNotes,
         title: `${session.title} · 评委端名单`,
         subtitle: `第 ${session.round_number ?? 1} 轮 · 共 ${list.length} 人${
           multiGroup ? ` · ${groupCounts.size} 个学科组` : ""
@@ -115,6 +120,7 @@ export function JudgeListPreview({
             </p>
           ) : (
             <ol className="text-[12px] tracking-[0.1em]">
+              <li className="flex gap-4 py-3 text-muted-foreground"><span className="w-8 shrink-0">序号</span><span className="w-24 shrink-0">姓名</span><span className="flex-1">推荐类别</span>{showNotes ? <span className="flex-1">备注</span> : null}<span className="w-24 shrink-0">学科组推荐票</span></li>
               {list.map((c, i) => {
                 const newGroup = multiGroup && (i === 0 || list[i - 1]?.group_id !== c.group_id);
                 return (
@@ -124,12 +130,12 @@ export function JudgeListPreview({
                         {groupLabel(c.group_id)}（{groupCounts.get(c.group_id ?? "")} 人）
                       </div>
                     ) : null}
-                    <div className="hairline-t flex items-center gap-6 py-2.5">
-                      <span className="w-8 tabular-nums text-muted-foreground">{i + 1}</span>
-                      <span className="w-24">{c.full_name}</span>
-                      <span className="flex-1 truncate text-muted-foreground">{c.unit ?? "—"}</span>
-                      <span className="w-28 text-muted-foreground">{c.current_title ?? "—"}</span>
-                      <span className="w-24 text-right tabular-nums text-muted-foreground">
+                    <div className="hairline-t flex items-start gap-4 py-2.5">
+                      <span className="w-8 shrink-0 tabular-nums text-muted-foreground">{i + 1}</span>
+                      <span className="w-24 shrink-0 break-words">{c.full_name}</span>
+                      <span className="min-w-0 flex-1 break-words text-muted-foreground">{c.category_name ?? "—"}</span>
+                      {showNotes ? <span className="min-w-0 flex-1 whitespace-pre-wrap break-words text-muted-foreground">{c.notes?.trim() || "—"}</span> : null}
+                      <span className="w-24 shrink-0 text-right tabular-nums text-muted-foreground">
                         {c.agree_votes != null ? `推荐 ${c.agree_votes}/${c.total_votes ?? "—"}` : ""}
                       </span>
                     </div>

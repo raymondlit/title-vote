@@ -7,7 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { PageTitle, Panel } from "@/components/Shell";
 import { useSession, useSchool } from "@/lib/session";
 import { useBallotDelivery } from "@/components/BallotDelivery";
-import { loadJudgeCandidates } from "@/lib/judgeOrder";
+import { hasCandidateNotes, loadJudgeCandidates } from "@/lib/judgeOrder";
 import { pickVotingRule } from "@/lib/voteRules";
 import { effectiveRoundRule, fetchAllBallotItems } from "@/lib/rounds";
 import { voteLabels } from "@/lib/voteLabels";
@@ -279,6 +279,7 @@ function VotePage() {
   }
 
   const rule = data.rule;
+  const showNotes = hasCandidateNotes(data.candidates);
   const hasGroupVotes = data.candidates.some((c) => (c.agree_votes ?? 0) > 0);
   const distinctGroups = new Set(data.candidates.map((c) => c.group_id ?? "none"));
   const showGroupHeaders = distinctGroups.size > 1;
@@ -340,15 +341,14 @@ function VotePage() {
           </div>
           <div className="mb-6 flex justify-between text-[12px] tracking-[0.1em] text-muted-foreground">
             <span>评委：{data.judge?.full_name}</span>
-            <span>单位：{data.judge?.unit ?? "—"}</span>
             <span>提交时间：{new Date(data.ballot.submitted_at).toLocaleString("zh-CN")}</span>
           </div>
           <table className="w-full text-[12px]">
             <thead>
               <tr className="hairline-b text-left tracking-[0.14em] text-muted-foreground">
                 <th className="py-3 font-normal">姓名</th>
-                <th className="py-3 font-normal">单位</th>
-                <th className="py-3 font-normal">现职称</th>
+                <th className="py-3 font-normal">推荐类别</th>
+                {showNotes ? <th className="py-3 font-normal">备注</th> : null}
                 <th className="py-3 font-normal">表决</th>
               </tr>
             </thead>
@@ -356,8 +356,8 @@ function VotePage() {
               {data.candidates.map((c) => (
                 <tr key={c.id} className="hairline-b">
                   <td className="py-3 tracking-[0.1em]">{c.full_name}</td>
-                  <td className="py-3 text-muted-foreground">{c.unit ?? "—"}</td>
-                  <td className="py-3 text-muted-foreground">{c.current_title ?? "—"}</td>
+                  <td className="py-3 text-muted-foreground">{c.category_name ?? "—"}</td>
+                  {showNotes ? <td className="whitespace-pre-wrap break-words py-3 text-muted-foreground">{c.notes?.trim() || "—"}</td> : null}
                   <td className="py-3 tracking-[0.12em]">
                     <span
                       className={`inline-flex min-w-16 justify-center border px-3 py-1 ${resultClass(map.get(c.id))}`}
@@ -631,7 +631,7 @@ function VotePage() {
         <VoteCandidateList
           candidates={visibleCandidates} choices={choices} groupNames={data.groupNames ?? {}}
           totalCount={data.candidates.length}
-          showGroups={showGroupHeaders} showVotes={hasGroupVotes}
+          showGroups={showGroupHeaders} showVotes={hasGroupVotes} showNotes={showNotes}
           activeId={locatedId} flashId={flashId} labels={labels}
           abstain={abstainOn}
           keyboardEnabled={!confirmOpen && !ruleOpen && !fillOpen && !overPick && !saving}

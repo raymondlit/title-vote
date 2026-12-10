@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { paginateLines, type ListLine } from "./judgeListPdf";
 
-const row = (no: number): ListLine => ({ kind: "row", no, name: "张", unit: "", title: "", votes: "" });
+const row = (no: number): ListLine => ({ kind: "row", no, name: "张", category: "", notes: "", votes: "" });
 
 describe("paginateLines", () => {
   it("所有人都在且顺序不变", () => {

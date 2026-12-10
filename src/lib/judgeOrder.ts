@@ -6,11 +6,19 @@ export type JudgeCandidate = {
   full_name: string;
   unit: string | null;
   current_title: string | null;
+  category_id?: string | null;
+  category_name?: string | null;
+  notes?: string | null;
   group_id: string | null;
   sort_order: number;
   agree_votes: number | null;
   total_votes: number | null;
 };
+
+/** Decide columns from the full round pool, never a filtered subset. */
+export function hasCandidateNotes(candidates: readonly { notes?: string | null }[]): boolean {
+  return candidates.some(candidate => Boolean(candidate.notes?.trim()));
+}
 
 type SessionLike = {
   school_id: string;
@@ -54,7 +62,7 @@ export function orderJudgeCandidates<T extends Omit<JudgeCandidate, "unit" | "cu
 /** 按评委端规则加载某场次的评审对象名单（评委投票页与管理端预览共用） */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function loadJudgeCandidates(client: any, vs: SessionLike) {
-  const cols = "id, full_name, unit, current_title, group_id, sort_order";
+  const cols = "id, full_name, unit, current_title, category_id, notes, group_id, sort_order";
   let base: Omit<JudgeCandidate, "agree_votes" | "total_votes">[];
   if (hasFixedPool(vs)) {
     const { data } = await client
@@ -82,14 +90,17 @@ export async function loadJudgeCandidates(client: any, vs: SessionLike) {
     }
   }
 
-  const [{ data: offline }, { data: groups }] = await Promise.all([
+  const [{ data: offline }, { data: groups }, categoriesResult] = await Promise.all([
     client
       .from("offline_group_results")
       .select("candidate_id, agree_votes, total_votes")
       .eq("school_id", vs.school_id)
       .in("candidate_id", base.map((c) => c.id)),
     client.from("subject_groups").select("id, name").eq("school_id", vs.school_id),
+    client.from("review_categories").select("id, name").eq("school_id", vs.school_id),
   ]);
+  if (categoriesResult.error) throw categoriesResult.error;
+  const categoryNames = new Map<string, string>((categoriesResult.data ?? []).map((category: { id: string; name: string }) => [category.id, category.name]));
   const voteMap = new Map<string, { agree: number; total: number }>(
     (offline ?? []).map((o: { candidate_id: string; agree_votes: number | null; total_votes: number | null }) => [
       o.candidate_id,
@@ -102,6 +113,8 @@ export async function loadJudgeCandidates(client: any, vs: SessionLike) {
   const candidates: JudgeCandidate[] = orderJudgeCandidates(
     base.map((c) => ({
       ...c,
+      category_name: c.category_id ? categoryNames.get(c.category_id) ?? null : null,
+      notes: c.notes?.trim() || null,
       agree_votes: voteMap.get(c.id)?.agree ?? null,
       total_votes: voteMap.get(c.id)?.total ?? null,
     })),
