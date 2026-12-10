@@ -254,6 +254,57 @@ export function ResultSheetConfigEditor({ value, onChange, onSave, saving }: Pro
       </section>
 
       <section>
+        <h3 className="mb-5 text-[12px] tracking-[0.18em]">文档安全与盖章</h3>
+        <div className="space-y-5 border p-5">
+          <label className="flex items-start gap-3 text-[12px] leading-6">
+            <Checkbox
+              checked={value.showWatermark}
+              onCheckedChange={(checked) => patch({ showWatermark: checked === true })}
+              aria-label="启用内部归档水印"
+            />
+            <span>
+              显示轻量平铺水印
+              <span className="block text-[10px] text-muted-foreground">用于内部归档识别，不遮挡表格与签字内容。</span>
+            </span>
+          </label>
+          {value.showWatermark ? (
+            <Field label="水印文字">
+              <Input
+                aria-label="水印文字"
+                value={value.watermarkText}
+                onChange={(event) => patch({ watermarkText: event.target.value })}
+                className="rounded-none"
+                placeholder="{{school}} · 内部归档"
+              />
+              <p className="text-[10px] leading-5 text-muted-foreground">支持 &#123;&#123;school&#125;&#125; 与 &#123;&#123;session&#125;&#125; 变量。</p>
+            </Field>
+          ) : null}
+          <label className="flex items-start gap-3 text-[12px] leading-6">
+            <Checkbox
+              checked={value.showSeal}
+              onCheckedChange={(checked) => patch({ showSeal: checked === true })}
+              aria-label="显示盖章预留位"
+            />
+            <span>
+              预留盖章落款框
+              <span className="block text-[10px] text-muted-foreground">结果确认单、个人表决单和打包档案同步显示。</span>
+            </span>
+          </label>
+          {value.showSeal ? (
+            <Field label="盖章单位文字">
+              <Input
+                aria-label="盖章单位文字"
+                value={value.sealLabel}
+                onChange={(event) => patch({ sealLabel: event.target.value })}
+                className="rounded-none"
+                placeholder="评审委员会（盖章）"
+              />
+            </Field>
+          ) : null}
+        </div>
+      </section>
+
+      <section>
         <h3 className="mb-5 text-[12px] tracking-[0.18em]">版式与页脚</h3>
         <div className="grid gap-5 md:grid-cols-3">
           <Field label="纸张方向">

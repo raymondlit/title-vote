@@ -1,4 +1,4 @@
-import asyncio, csv, io, json, os, re, time
+import asyncio, csv, io, json, os, re, time, zipfile
 from pathlib import Path
 from playwright.async_api import async_playwright, expect
 ROOT=Path('/tmp/browser/admin-stage7')
@@ -52,6 +52,7 @@ async def main():
             password=await cred.locator('span').inner_text()
             admin_context=await browser.new_context(viewport={'width':1280,'height':1800})
             page=await admin_context.new_page()
+            page.set_default_timeout(30000)
             async def record_candidate_error(response):
                 if response.status>=400 and '/rpc/get_session_summary' in response.url:
                     report.setdefault('summary_errors',[]).append({'phase':report['phase'],'message':(await response.json()).get('message'),'page':page.url})
@@ -173,6 +174,23 @@ async def main():
                 return page.get_by_text(re.compile(f'应到评委 4 人 · 已提交 {n} 人 · 未提交 {4-n} 人'))
             await expect(progress(0)).to_be_visible(timeout=45000)
             report['checks'].append('空场次0/4，全部评委列为未提交')
+            await page.get_by_role('button',name='配置确认单',exact=True).click()
+            await page.get_by_label('启用内部归档水印',exact=True).click()
+            await page.get_by_label('水印文字',exact=True).fill('{{school}} · {{session}} · 内部归档')
+            await page.get_by_label('显示盖章预留位',exact=True).click()
+            await page.get_by_label('盖章单位文字',exact=True).fill('演练评审委员会（盖章）')
+            await page.get_by_role('button',name='保存全校模板',exact=True).click()
+            await expect(page.get_by_text('全校确认单模板已保存',exact=True)).to_be_visible(timeout=30000)
+            await page.reload()
+            await page.get_by_role('combobox').first.click()
+            await page.get_by_role('option',name='阶段七表态交互',exact=True).click()
+            await expect(progress(0)).to_be_visible(timeout=30000)
+            await expect(page.locator('.result-sheet').get_by_text('演练评审委员会（盖章）',exact=True)).to_be_visible()
+            await page.get_by_role('button',name='配置确认单',exact=True).click()
+            await expect(page.get_by_label('启用内部归档水印',exact=True)).to_be_checked()
+            await expect(page.get_by_label('显示盖章预留位',exact=True)).to_be_checked()
+            await page.get_by_role('button',name='收起确认单配置',exact=True).click()
+            report['checks'].append('内部归档水印与盖章位保存后刷新仍生效，结果确认单同步显示')
             dashboard=await admin_context.new_page()
             await dashboard.goto(BASE+'/admin')
             await expect(dashboard.get_by_role('heading',name='评审进度看板',exact=True)).to_be_visible()
@@ -237,6 +255,31 @@ async def main():
             await page.get_by_role('combobox').first.click()
             await page.get_by_role('option',name='阶段七表态交互',exact=True).click()
             await expect(progress(3)).to_be_visible(timeout=30000)
+            await expect(page.get_by_role('button',name='生成全套档案 ZIP',exact=True)).to_be_enabled()
+            await page.get_by_role('button',name='生成全套档案 ZIP',exact=True).click()
+            await expect(page.get_by_role('button',name='下载全套档案 ZIP',exact=True)).to_be_visible(timeout=180000)
+            async with page.expect_download() as archive_dl:
+                await page.get_by_role('button',name='下载全套档案 ZIP',exact=True).click()
+            current_zip=ROOT/'current-meeting-archive.zip'
+            await (await archive_dl.value).save_as(current_zip)
+            with zipfile.ZipFile(current_zip) as zf:
+                names=[name for name in zf.namelist() if not name.endswith('/')]
+                assert len(names)==9, names
+                assert '00-档案清单.txt' in names
+                assert sum(name.endswith('.pdf') for name in names)==4
+                assert sum(name.endswith('.doc') for name in names)==4
+                for name in names:
+                    assert zf.getinfo(name).file_size>20, name
+                    if name.endswith('.pdf'): assert zf.read(name).startswith(b'%PDF-'), name
+                manifest=zf.read('00-档案清单.txt').decode('utf-8-sig')
+                assert '实际提交：3 人' in manifest and '结果排名：5 人' in manifest and '个人表决单：3 份' in manifest
+                result_doc=zf.read('02-签字确认/02-全体委员签字确认单.doc').decode('utf-8-sig')
+                ballots_doc=zf.read('03-个人表决/03-各评委个人独立表决单.doc').decode('utf-8-sig')
+                assert '内部归档' in result_doc and '演练评审委员会（盖章）' in result_doc
+                assert all(c['full_name'] in result_doc for c in candidates)
+                assert all(c[0] in ballots_doc for c in creds[:3])
+            await snap(page,'15_current_archive_export')
+            report['checks'].append('当前已结束场次生成ZIP：4类PDF+4类Word+清单，人数/姓名/水印/盖章及文件头核验通过')
             await page.get_by_role('button',name='归档本场结果',exact=True).click()
             await expect(page.get_by_text('已归档，可在页面底部「归档记录」随时查看',exact=True)).to_be_visible(timeout=30000)
             archives=(await api(page,'vote_archives?select=id,snapshot&session_id=eq.'+report['session_id']))['data']
@@ -245,6 +288,8 @@ async def main():
             assert snapshot['submitted']==3 and snapshot['judgeCount']==4 and len(snapshot['sheets'])==3
             assert {r['name']:r['recommend'] for r in snapshot['summary']}=={c['full_name']:expected[c['id']] for c in candidates}
             assert all(len(s['rows'])==5 for s in snapshot['sheets'])
+            assert len(snapshot['resultRows'])==5 and len(snapshot['rounds'])==1
+            assert snapshot['documentConfig']['showWatermark'] is True and snapshot['documentConfig']['showSeal'] is True
             async with page.expect_popup() as popup:
                 await page.get_by_role('button',name='查看/打印',exact=True).click()
             archivepage=await popup.value
@@ -252,6 +297,20 @@ async def main():
             await expect(archivepage.get_by_text(re.compile('归档投票结果（应到评委 4 人 · 已提交 3 人）'))).to_be_visible()
             await snap(archivepage,'11_archive_print')
             await archivepage.close()
+            await page.get_by_role('button',name='生成 ZIP',exact=True).click()
+            await expect(page.get_by_role('button',name='下载 ZIP',exact=True)).to_be_visible(timeout=180000)
+            async with page.expect_download() as history_dl:
+                await page.get_by_role('button',name='下载 ZIP',exact=True).click()
+            history_zip=ROOT/'history-meeting-archive.zip'
+            await (await history_dl.value).save_as(history_zip)
+            with zipfile.ZipFile(history_zip) as hf, zipfile.ZipFile(current_zip) as cf:
+                assert len([name for name in hf.namelist() if not name.endswith('/')])==9
+                assert hf.read('02-签字确认/02-全体委员签字确认单.doc')==cf.read('02-签字确认/02-全体委员签字确认单.doc')
+                assert hf.read('03-个人表决/03-各评委个人独立表决单.doc')==cf.read('03-个人表决/03-各评委个人独立表决单.doc')
+                history_manifest=hf.read('00-档案清单.txt').decode('utf-8-sig')
+                assert '轮次记录：1 轮' in history_manifest
+            await snap(page,'16_history_archive_export')
+            report['checks'].append('历史归档独立生成全套ZIP，结果与个人表决Word和当前导出逐字节一致')
             report['checks'].append('结束前禁用结果存档；结束后完整保存总表及3份确认单，存档可打印')
             await page.goto(BASE+'/admin/sessions')
             row=page.locator('li').filter(has=page.get_by_text('阶段七表态交互',exact=True))
@@ -289,6 +348,12 @@ async def main():
             report['passed']=True
         except Exception as e:
             report['failure']=type(e).__name__
+            if admin_context:
+                pages=admin_context.pages
+                if pages:
+                    report['failure_url']=pages[0].url
+                    report['failure_body']=(await pages[0].locator('body').inner_text())[:4000]
+                    await snap(pages[0],'99_failure')
             print('FAILED:',type(e).__name__)
             raise
         finally:

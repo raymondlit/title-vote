@@ -8,22 +8,20 @@ import { useConfirm } from "@/components/ConfirmDialog";
 import { PasswordConfirmDialog } from "@/components/PasswordConfirmDialog";
 import { useServerFn } from "@tanstack/react-start";
 import { deleteVoteArchive } from "@/lib/admin.functions";
-
-type ArchiveSnapshot = {
-  schoolName: string;
-  labels: { recommend: string; not_recommend: string };
-  judgeCount: number;
-  submitted: number;
-  categoryName?: string | undefined;
-  groupName?: string | undefined;
-  summary: { rank: number; name: string; group: string; recommend: number }[];
-  sheets: {
-    judgeName: string;
-    judgeUnit: string | null;
-    submittedAt: string | null;
-    rows: { name: string; choice: string | null }[];
-  }[];
-};
+import { MeetingArchiveExport } from "@/components/MeetingArchiveExport";
+import {
+  buildRoundArchive,
+  normalizeArchiveSnapshot,
+  type ArchiveSnapshot,
+  type MeetingArchiveInput,
+} from "@/lib/meetingArchive";
+import { archiveInputFromSnapshot } from "@/lib/meetingArchiveDocuments";
+import { downloadBlob } from "@/lib/download";
+import {
+  DOCUMENT_SECURITY_CSS,
+  documentWatermarkHtml,
+  sealPlaceholderHtml,
+} from "@/lib/documentSecurity";
 
 type ArchiveRow = {
   id: string;
@@ -47,7 +45,7 @@ import {
 } from "recharts";
 import { supabase } from "@/integrations/supabase/client";
 import { fetchRecommendedCandidateIds } from "@/lib/committee";
-import { effectiveRoundRule, fetchAllBallotItems, hasFixedPool } from "@/lib/rounds";
+import { effectiveRoundRule, fetchAllBallotItems, hasFixedPool, roundChain } from "@/lib/rounds";
 import { applySessionCounts, sessionSummarySchema } from "@/lib/sessionSummary";
 import { pickVotingRule } from "@/lib/voteRules";
 import { RoundPanel } from "@/components/RoundPanel";
@@ -410,6 +408,57 @@ function ResultsPage() {
   const details = useQuery({ ...detailOptions, enabled: !!result && (showSheets || showPrintLayout) });
   const sheets = details.data ?? [];
 
+  async function buildCurrentArchiveInput(): Promise<MeetingArchiveInput> {
+    if (!current || !result) throw new Error("请先选择已加载结果的投票场次");
+    const archiveSheets = await queryClient.fetchQuery(detailOptions);
+    const chain = roundChain(sessions ?? [], current.id);
+    const candidateIds = new Set<string>(result.poolIds);
+    for (const round of chain) {
+      (round.candidate_ids ?? []).forEach((id) => candidateIds.add(id));
+      (round.passed_candidate_ids ?? []).forEach((id) => candidateIds.add(id));
+    }
+    let candidateNames = new Map<string, string>(result.rows.map((row) => [row.id, row.name]));
+    if (candidateIds.size > 0) {
+      const { data, error } = await supabase.from("candidates").select("id, full_name").in("id", [...candidateIds]);
+      if (error) throw error;
+      candidateNames = new Map((data ?? []).map((candidate) => [candidate.id, candidate.full_name]));
+      for (const row of result.rows) if (!candidateNames.has(row.id)) candidateNames.set(row.id, row.name);
+    }
+    const { data: roundBallots, error: ballotError } = await supabase
+      .from("ballots")
+      .select("id, session_id")
+      .in("session_id", chain.map((round) => round.id));
+    if (ballotError) throw ballotError;
+    const items = await fetchAllBallotItems(supabase, (roundBallots ?? []).map((ballot) => ballot.id));
+    const rounds = buildRoundArchive({
+      sessions: chain,
+      currentId: current.id,
+      currentPoolIds: result.poolIds,
+      candidateNames,
+      ballots: roundBallots ?? [],
+      items,
+    });
+    return {
+      schoolName: school?.name ?? "",
+      sessionTitle: current.title,
+      generatedAt: new Date().toISOString(),
+      judgeCount: result.judgeCount,
+      submitted: result.submitted,
+      labels: voteLabels(school),
+      summary: result.summary,
+      resultRows: structuredClone(result.rows),
+      sheets: archiveSheets,
+      rounds,
+      config: structuredClone(config),
+    };
+  }
+
+  async function loadArchiveInput(archive: ArchiveRow): Promise<MeetingArchiveInput> {
+    const snapshot = normalizeArchiveSnapshot(archive.snapshot);
+    if (!snapshot) throw new Error("归档快照格式不完整，无法导出");
+    return archiveInputFromSnapshot(archive.title, snapshot, config);
+  }
+
   async function saveConfig() {
     if (!schoolId) return;
     if (!config.columns.some((column) => column.visible)) {
@@ -447,13 +496,7 @@ function ResultsPage() {
       submitted: result.submitted,
       rows: result.rows,
     });
-    const blob = new Blob(["\ufeff", html], { type: "application/msword" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${current?.title ?? "投票结果"}-确认单.doc`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadBlob(new Blob(["\ufeff", html], { type: "application/msword;charset=utf-8" }), `${current.title}-确认单.doc`);
   }
 
   function printJudgeSheets(sheets: JudgeSheetData[]) {
@@ -464,6 +507,7 @@ function ResultsPage() {
       sheets,
       voteLabels(school),
       config.judgeSheet,
+      config,
     );
     const win = window.open("", "_blank", "width=900,height=700");
     if (!win) {
@@ -485,11 +529,11 @@ function ResultsPage() {
           `<tr><td>${r.rank}</td><td>${escapeHtml(r.name)}</td><td>${escapeHtml(r.group)}</td><td>${r.recommend}</td></tr>`,
       )
       .join("");
-    const body = `<h1>${escapeHtml(school?.name ?? "")}</h1>
+    const body = `${documentWatermarkHtml(config, { school: school?.name ?? "", session: current.title })}<div class="document-content"><h1>${escapeHtml(school?.name ?? "")}</h1>
 <p class="sub">${escapeHtml(current.title)} · 投票结果总表（按${escapeHtml(labels.recommend)}票数从高到低排序）</p>
 <table><thead><tr><th style="width:64px">序号</th><th>姓名</th><th>学科</th><th style="width:120px">${escapeHtml(labels.recommend)}票数</th></tr></thead><tbody>${rowsHtml}</tbody></table>
-<p class="foot">应到评委 ${result.judgeCount} 人 · 已提交 ${result.submitted} 人<br />打印日期：${new Date().toLocaleDateString("zh-CN")} &nbsp;&nbsp;&nbsp; 签字：________________</p>`;
-    if (!openPrintWindow(printDocumentHtml({ title: `${current.title} 投票结果总表`, body }))) {
+<p class="foot">应到评委 ${result.judgeCount} 人 · 已提交 ${result.submitted} 人<br />打印日期：${new Date().toLocaleDateString("zh-CN")} &nbsp;&nbsp;&nbsp; 签字：________________</p>${sealPlaceholderHtml(config)}</div>`;
+    if (!openPrintWindow(printDocumentHtml({ title: `${current.title} 投票结果总表`, body, extraCss: DOCUMENT_SECURITY_CSS }))) {
       toast.error("浏览器阻止了打印窗口，请允许弹出窗口后重试");
     }
   }
@@ -517,23 +561,27 @@ function ResultsPage() {
     }
     setArchiving(true);
     try {
-    const archiveSheets = await queryClient.fetchQuery(detailOptions);
+    const archiveInput = await buildCurrentArchiveInput();
     const snapshot: ArchiveSnapshot = {
-      schoolName: school?.name ?? "",
+      schoolName: archiveInput.schoolName,
       labels,
-      judgeCount: result.judgeCount,
-      submitted: result.submitted,
+      judgeCount: archiveInput.judgeCount,
+      submitted: archiveInput.submitted,
       categoryName,
       groupName,
-      summary: result.summary,
-      sheets: archiveSheets.map((s) => ({
+      summary: archiveInput.summary,
+      resultRows: archiveInput.resultRows,
+      rounds: archiveInput.rounds,
+      documentConfig: archiveInput.config,
+      savedAt: archiveInput.generatedAt,
+      sheets: archiveInput.sheets.map((s) => ({
+        judgeId: s.judgeId,
         judgeName: s.judgeName,
         judgeUnit: s.judgeUnit ?? null,
         submittedAt: s.submittedAt,
-        rows: s.rows.map((r) => ({ name: r.name, choice: r.choice })),
+        rows: s.rows.map((r) => ({ id: r.id, name: r.name, unit: r.unit, title: r.title, choice: r.choice })),
       })),
     };
-    setArchiving(true);
     const { error } = await supabase.from("vote_archives").insert({
       school_id: schoolId,
       session_id: current.id,
@@ -567,7 +615,8 @@ function ResultsPage() {
   }
 
   function printArchive(title: string, snap: ArchiveSnapshot) {
-    const L = snap.labels ?? { recommend: "推荐", not_recommend: "不推荐" };
+    const archiveConfig = normalizeResultSheetConfig(snap.documentConfig ?? config);
+    const L = snap.labels ?? voteLabels(school);
     const label = (c: string | null) =>
       c === "recommend" ? L.recommend : c === "not_recommend" ? L.not_recommend : c === "abstain" ? "弃权" : "—";
     const summary = snap.summary
@@ -582,11 +631,11 @@ function ResultsPage() {
           .join("")}</tbody></table><p class="foot">评委签字：________________ &nbsp;&nbsp; 日期：____________</p></div>`,
       )
       .join("");
-    const body = `<h1>${escapeHtml(snap.schoolName)}</h1>
+    const body = `${documentWatermarkHtml(archiveConfig, { school: snap.schoolName, session: title })}<div class="document-content"><h1>${escapeHtml(snap.schoolName)}</h1>
 <p class="sub">${escapeHtml(title)} · 归档投票结果（应到评委 ${snap.judgeCount} 人 · 已提交 ${snap.submitted} 人）</p>
 <table><thead><tr><th style="width:64px">序号</th><th>姓名</th><th>学科</th><th style="width:120px">${escapeHtml(L.recommend)}票数</th></tr></thead><tbody>${summary}</tbody></table>
-<p class="foot">主任委员签字：________________ &nbsp;&nbsp; 委员签字：________________________________</p>${sheets}`;
-    if (!openPrintWindow(printDocumentHtml({ title: `${title} 归档`, body }))) {
+<p class="foot">主任委员签字：________________ &nbsp;&nbsp; 委员签字：________________________________</p>${sealPlaceholderHtml(archiveConfig)}${sheets}</div>`;
+    if (!openPrintWindow(printDocumentHtml({ title: `${title} 归档`, body, extraCss: DOCUMENT_SECURITY_CSS }))) {
       toast.error("浏览器阻止了打印窗口，请允许弹出窗口后重试");
     }
   }
@@ -780,7 +829,7 @@ function ResultsPage() {
                       win.document.body.textContent = "正在读取确认单…";
                       try {
                         const loaded = await queryClient.fetchQuery(detailOptions);
-                        win.document.open(); win.document.write(judgeBallotSheetHtml(school?.name ?? "", current.title, loaded, voteLabels(school), config.judgeSheet));
+                        win.document.open(); win.document.write(judgeBallotSheetHtml(school?.name ?? "", current.title, loaded, voteLabels(school), config.judgeSheet, config));
                         win.document.close(); win.focus(); win.print();
                       } catch { win.close(); toast.error("读取确认单失败，请重试"); }
                     }}
@@ -818,6 +867,7 @@ function ResultsPage() {
                       data={previewSheet}
                       labels={voteLabels(school)}
                       config={config.judgeSheet}
+                      security={config}
                     />
                   </div>
                 </div>
@@ -838,6 +888,7 @@ function ResultsPage() {
                         sessionTitle={current.title}
                         data={sheet}
                         labels={voteLabels(school)}
+                        security={config}
                       />
                       <div className="mt-3">
                         <Button
@@ -874,6 +925,15 @@ function ResultsPage() {
             submitted={result.submitted}
             rows={result.rows}
           />
+
+          <div className="no-print mt-8 border-t pt-6">
+            <MeetingArchiveExport
+              key={`current-${current.id}`}
+              loadInput={buildCurrentArchiveInput}
+              disabled={current.status !== "closed"}
+              disabledHint="请先在「投票场次」页结束本场，再生成正式评审档案"
+            />
+          </div>
 
           <div className="no-print mt-8 flex flex-wrap gap-4">
             <Button
@@ -991,7 +1051,7 @@ function ResultsPage() {
               {filteredArchives.length === 0 ? (
                 <p className="text-[12px] text-muted-foreground">没有符合筛选条件的归档记录，请调整筛选条件。</p>
               ) : (
-                <table className="w-full border-collapse text-[13px]">
+                <div className="overflow-x-auto"><table className="w-full min-w-[1080px] border-collapse text-[13px]">
                   <thead>
                     <tr className="bg-muted/50">
                       <th className="border border-border px-3 py-2 text-left font-normal">场次</th>
@@ -1000,7 +1060,7 @@ function ResultsPage() {
                       <th className="border border-border px-3 py-2 text-left font-normal">学科组</th>
                       <th className="border border-border px-3 py-2 text-left font-normal">归档时间</th>
                       <th className="border border-border px-3 py-2 font-normal">评委提交</th>
-                      <th className="w-56 border border-border px-3 py-2 font-normal">操作</th>
+                      <th className="w-80 border border-border px-3 py-2 font-normal">操作</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1012,18 +1072,23 @@ function ResultsPage() {
                         <td className="border border-border px-3 py-2 text-muted-foreground">{a.groupName ?? "—"}</td>
                         <td className="border border-border px-3 py-2">{new Date(a.created_at).toLocaleString("zh-CN")}</td>
                         <td className="border border-border px-3 py-2 text-center">{a.snap?.submitted ?? "—"}/{a.snap?.judgeCount ?? "—"}</td>
-                        <td className="border border-border px-3 py-2 text-center">
-                          <Button size="sm" variant="outline" className="mr-2 rounded-none" onClick={() => printArchive(a.title, a.snap!)}>
-                            <Printer /> 查看/打印
-                          </Button>
-                          <Button size="sm" variant="ghost" className="rounded-none text-destructive" onClick={() => removeArchive(a.id, a.title)}>
-                            删除
-                          </Button>
+                        <td className="border border-border px-3 py-2">
+                          <div className="flex flex-col items-start gap-3">
+                            <MeetingArchiveExport key={a.id} compact loadInput={() => loadArchiveInput(a)} />
+                            <div className="flex flex-wrap gap-2">
+                              <Button size="sm" variant="outline" className="rounded-none" disabled={!a.snap} onClick={() => a.snap && printArchive(a.title, a.snap)}>
+                                <Printer /> 查看/打印
+                              </Button>
+                              <Button size="sm" variant="ghost" className="rounded-none text-destructive" onClick={() => removeArchive(a.id, a.title)}>
+                                删除
+                              </Button>
+                            </div>
+                          </div>
                         </td>
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </table></div>
               )}
             </>
           )}

@@ -1,6 +1,15 @@
 import { SIGNATURE_SLOTS_PER_ROW, signatureSlotCount, signatureSlotRows } from "@/lib/signatureSlots";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { DocumentWatermark, SealPlaceholder } from "@/components/DocumentSecurity";
+import {
+  DEFAULT_DOCUMENT_SECURITY,
+  DOCUMENT_SECURITY_CSS,
+  documentWatermarkHtml,
+  normalizeDocumentSecurity,
+  sealPlaceholderHtml,
+  type DocumentSecurityConfig,
+} from "@/lib/documentSecurity";
 import {
   DEFAULT_JUDGE_SHEET_PRINT_CONFIG,
   normalizeJudgeSheetPrintConfig,
@@ -33,7 +42,7 @@ export type ResultSheetSignature = {
   slotOffset?: number;
 };
 
-export type ResultSheetConfig = {
+export type ResultSheetConfig = DocumentSecurityConfig & {
   version: 1;
   schoolTitle: string;
   documentTitle: string;
@@ -59,6 +68,7 @@ export type ResultSheetRow = {
 };
 
 export const DEFAULT_RESULT_SHEET_CONFIG: ResultSheetConfig = {
+  ...DEFAULT_DOCUMENT_SECURITY,
   version: 1,
   schoolTitle: "{{school}}",
   documentTitle: "{{session}} 投票结果确认单",
@@ -143,6 +153,7 @@ export function normalizeResultSheetConfig(value: unknown): ResultSheetConfig {
     density: raw.density === "compact" ? "compact" : "comfortable",
     footer: typeof raw.footer === "string" ? raw.footer : "",
     judgeSheet: normalizeJudgeSheetPrintConfig(raw.judgeSheet),
+    ...normalizeDocumentSecurity(raw),
   };
 }
 
@@ -190,13 +201,14 @@ export function ResultSheet({
   return (
     <article
       className={cn(
-        "result-sheet print-area mx-auto border bg-card p-6 sm:p-10",
+        "result-sheet print-area relative mx-auto overflow-hidden border bg-card p-6 sm:p-10",
         config.orientation === "landscape" ? "max-w-6xl" : "max-w-4xl",
         textSize,
       )}
     >
       <style>{`@media print { @page { size: A4 ${config.orientation}; margin: 14mm; } }`}</style>
-      <header className="mb-8 text-center">
+      <DocumentWatermark config={config} tokens={{ school: schoolName, session: sessionTitle }} />
+      <header className="relative mb-8 text-center">
         <div className="text-[15px] tracking-[0.2em]">
           {applyResultSheetTokens(config.schoolTitle, tokens)}
         </div>
@@ -272,6 +284,8 @@ export function ResultSheet({
         ))}
       </section>
 
+      <div className="relative mt-8"><SealPlaceholder config={config} /></div>
+
       {config.footer ? (
         <footer className="mt-12 border-t pt-4 text-center text-[10px] leading-6 text-muted-foreground">
           {applyResultSheetTokens(config.footer, tokens)}
@@ -319,5 +333,5 @@ export function resultSheetHtml(props: ResultSheetProps) {
     })
     .join("");
 
-  return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>${escapeHtml(applyResultSheetTokens(config.documentTitle, tokens))}</title><style>@page{size:A4 ${config.orientation};margin:14mm}body{font-family:SimSun,serif;font-size:${fontSize}px;color:#30302d}h2,h3{text-align:center;font-weight:normal;letter-spacing:2px}p{line-height:1.8}table{border-collapse:collapse;width:100%;margin-top:24px}th,td{border:1px solid #888;padding:${padding}px;text-align:left}th{font-weight:normal}.description{white-space:pre-wrap}.signatures{margin-top:48px}.signature-block{margin-top:28px;page-break-inside:avoid}.signature-line{display:flex;align-items:flex-end;margin-top:22px}.label{display:inline-block;width:110px}.line{display:inline-block;border-bottom:1px solid #555;min-width:300px;width:60%;height:20px}.date{margin-left:24px}table.slots{margin-top:6px;border-collapse:separate;border-spacing:14px 22px;table-layout:fixed}table.slots td{border:none;padding:0;height:20px}table.slots td.slot:not(:empty){border-bottom:1px solid #555}.footer{border-top:1px solid #aaa;margin-top:42px;padding-top:12px;text-align:center;color:#666}</style></head><body><h2>${escapeHtml(applyResultSheetTokens(config.schoolTitle, tokens))}</h2><h3>${escapeHtml(applyResultSheetTokens(config.documentTitle, tokens))}</h3>${config.summaryTemplate ? `<p style="text-align:center">${escapeHtml(applyResultSheetTokens(config.summaryTemplate, tokens))}</p>` : ""}${config.description ? `<p class="description">${escapeHtml(applyResultSheetTokens(config.description, tokens))}</p>` : ""}<table><tr>${columns.map((column) => `<th>${escapeHtml(column.label)}</th>`).join("")}</tr>${rowHtml}</table><div class="signatures">${signatureHtml}</div>${config.footer ? `<div class="footer">${escapeHtml(applyResultSheetTokens(config.footer, tokens))}</div>` : ""}</body></html>`;
+  return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>${escapeHtml(applyResultSheetTokens(config.documentTitle, tokens))}</title><style>${DOCUMENT_SECURITY_CSS}@page{size:A4 ${config.orientation};margin:14mm}body{font-family:SimSun,serif;font-size:${fontSize}px;color:#30302d}h2,h3{text-align:center;font-weight:normal;letter-spacing:2px}p{line-height:1.8}table{border-collapse:collapse;width:100%;margin-top:24px}th,td{border:1px solid #888;padding:${padding}px;text-align:left}th{font-weight:normal}.description{white-space:pre-wrap}.signatures{margin-top:48px}.signature-block{margin-top:28px;page-break-inside:avoid}.signature-line{display:flex;align-items:flex-end;margin-top:22px}.label{display:inline-block;width:110px}.line{display:inline-block;border-bottom:1px solid #555;min-width:300px;width:60%;height:20px}.date{margin-left:24px}table.slots{margin-top:6px;border-collapse:separate;border-spacing:14px 22px;table-layout:fixed}table.slots td{border:none;padding:0;height:20px}table.slots td.slot:not(:empty){border-bottom:1px solid #555}.footer{border-top:1px solid #aaa;margin-top:42px;padding-top:12px;text-align:center;color:#666}</style></head><body>${documentWatermarkHtml(config, tokens)}<div class="document-content"><h2>${escapeHtml(applyResultSheetTokens(config.schoolTitle, tokens))}</h2><h3>${escapeHtml(applyResultSheetTokens(config.documentTitle, tokens))}</h3>${config.summaryTemplate ? `<p style="text-align:center">${escapeHtml(applyResultSheetTokens(config.summaryTemplate, tokens))}</p>` : ""}${config.description ? `<p class="description">${escapeHtml(applyResultSheetTokens(config.description, tokens))}</p>` : ""}<table><tr>${columns.map((column) => `<th>${escapeHtml(column.label)}</th>`).join("")}</tr>${rowHtml}</table><div class="signatures">${signatureHtml}</div>${config.footer ? `<div class="footer">${escapeHtml(applyResultSheetTokens(config.footer, tokens))}</div>` : ""}${sealPlaceholderHtml(config)}</div></body></html>`;
 }

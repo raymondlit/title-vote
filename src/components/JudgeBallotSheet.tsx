@@ -3,6 +3,14 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { DEFAULT_VOTE_LABELS, type VoteLabels } from "@/lib/voteLabels";
+import { DocumentWatermark, SealPlaceholder } from "@/components/DocumentSecurity";
+import {
+  DEFAULT_DOCUMENT_SECURITY,
+  DOCUMENT_SECURITY_CSS,
+  documentWatermarkHtml,
+  sealPlaceholderHtml,
+  type DocumentSecurityConfig,
+} from "@/lib/documentSecurity";
 
 export type JudgeSheetRow = {
   id: string;
@@ -147,6 +155,7 @@ type Props = {
   sessionTitle: string;
   data: JudgeSheetData;
   labels?: VoteLabels;
+  security?: DocumentSecurityConfig;
 };
 
 export function JudgeBallotSheet({
@@ -154,6 +163,7 @@ export function JudgeBallotSheet({
   sessionTitle,
   data,
   labels = DEFAULT_VOTE_LABELS,
+  security = DEFAULT_DOCUMENT_SECURITY,
 }: Props) {
   const counts = data.rows.reduce(
     (acc, row) => {
@@ -164,8 +174,9 @@ export function JudgeBallotSheet({
   );
 
   return (
-    <article className="border bg-card p-6 text-[12px] sm:p-8">
-      <header className="mb-6 text-center">
+    <article className="relative overflow-hidden border bg-card p-6 text-[12px] sm:p-8">
+      <DocumentWatermark config={security} tokens={{ school: schoolName, session: sessionTitle }} />
+      <header className="relative mb-6 text-center">
         <div className="text-[14px] tracking-[0.2em]">{schoolName}</div>
         <h3 className="mt-2 text-[12px] tracking-[0.16em]">{sessionTitle} 评委投票情况确认单</h3>
         <p className="mt-3 text-[11px] tracking-[0.14em] text-muted-foreground">
@@ -207,6 +218,7 @@ export function JudgeBallotSheet({
         <span className="ml-4 shrink-0">日期：</span>
         <span className="h-6 w-28 shrink-0 border-b border-foreground/60" />
       </div>
+      <div className="relative mt-6"><SealPlaceholder config={security} /></div>
     </article>
   );
 }
@@ -221,6 +233,7 @@ export function JudgeBallotSheetPreview({
   data,
   labels = DEFAULT_VOTE_LABELS,
   config,
+  security = DEFAULT_DOCUMENT_SECURITY,
 }: PreviewProps) {
   const pages = useMemo(() => paginateJudgeSheet(data, config), [data, config]);
   const [pageIndex, setPageIndex] = useState(0);
@@ -260,6 +273,7 @@ export function JudgeBallotSheetPreview({
         </div>
       </div>
       <article className="relative mx-auto aspect-[210/297] w-full max-w-[620px] overflow-hidden border bg-card p-[6%] text-[10px] shadow-sm">
+        <DocumentWatermark config={security} tokens={{ school: schoolName, session: sessionTitle }} />
         {config.headerText ? (
           <div className="mb-3 border-b pb-2 text-center text-[9px] text-muted-foreground">
             {judgeSheetTokens(config.headerText, schoolName, sessionTitle, data, active.page, pages.length)}
@@ -295,6 +309,9 @@ export function JudgeBallotSheetPreview({
           </tbody>
         </table>
         {activeIndex === pages.length - 1 ? <p className="mt-3 text-center text-[9px] text-muted-foreground">{totalsText(counts, labels)}</p> : null}
+        {activeIndex === pages.length - 1 && security.showSeal ? (
+          <div className="absolute bottom-[18%] right-[6%] origin-bottom-right scale-75"><SealPlaceholder config={security} /></div>
+        ) : null}
         {showSignature ? (
           <div
             className={cn("absolute left-[6%] right-[6%] flex", alignClass)}
@@ -329,8 +346,10 @@ export function judgeBallotSheetHtml(
   sheets: JudgeSheetData[],
   labels: VoteLabels = DEFAULT_VOTE_LABELS,
   inputConfig: JudgeSheetPrintConfig = DEFAULT_JUDGE_SHEET_PRINT_CONFIG,
+  security: DocumentSecurityConfig = DEFAULT_DOCUMENT_SECURITY,
 ) {
   const config = normalizeJudgeSheetPrintConfig(inputConfig);
+  const tokens = { school: schoolName, session: sessionTitle };
   const body = sheets
     .map((data) => {
       const counts = data.rows.reduce(
@@ -371,7 +390,8 @@ export function judgeBallotSheetHtml(
             const showSignature = config.signatureMode === "every_page" || pageIndex === pages.length - 1;
             const footerText = judgeSheetTokens(config.footerText, schoolName, sessionTitle, data, pageData.page, pages.length);
             const pageNumber = config.showPageNumber ? `第 ${pageData.page} 页 / 共 ${pages.length} 页` : "";
-            return `<section class="sheet signed-page">${heading(pageData.page, pages.length, pageIndex === 0 || config.repeatPageHeading)}${table(pageData.rows, pageData.offset, pageIndex === 0 || config.repeatTableHeader)}${pageIndex === pages.length - 1 ? summary : ""}${showSignature ? signature : ""}<footer><span>${esc(footerText)}</span><span>${esc(pageNumber)}</span></footer></section>`;
+            const seal = pageIndex === pages.length - 1 ? sealPlaceholderHtml(security) : "";
+            return `<section class="sheet signed-page">${documentWatermarkHtml(security, tokens)}<div class="document-content">${heading(pageData.page, pages.length, pageIndex === 0 || config.repeatPageHeading)}${table(pageData.rows, pageData.offset, pageIndex === 0 || config.repeatTableHeader)}${pageIndex === pages.length - 1 ? summary : ""}${seal}</div>${showSignature ? signature : ""}<footer><span>${esc(footerText)}</span><span>${esc(pageNumber)}</span></footer></section>`;
           },
         )
         .join("");
@@ -379,5 +399,5 @@ export function judgeBallotSheetHtml(
     .join("");
 
   const align = config.signatureAlign === "center" ? "center" : config.signatureAlign === "right" ? "flex-end" : "flex-start";
-  return `<html><head><meta charset="utf-8"><title>评委投票情况确认单</title><style>@page{size:A4 portrait;margin:14mm}body{margin:0;font-family:SimSun,serif;font-size:12px;color:#30302d}h2,h3{text-align:center;font-weight:normal;letter-spacing:2px;margin:4px 0}.meta{text-align:center;color:#666}.custom-header{text-align:center;border-bottom:1px solid #aaa;padding-bottom:7px;margin-bottom:10px;color:#666;white-space:pre-wrap}table{border-collapse:collapse;width:100%;margin-top:16px}thead{display:table-header-group}th,td{border:1px solid #888;padding:6px;text-align:left}th{font-weight:normal}.sheet{page-break-after:always}.sheet:last-child{page-break-after:auto}.sign{position:absolute;left:0;right:0;bottom:${config.signatureBottom}mm;display:flex;justify-content:${align};align-items:flex-end;gap:8px;white-space:nowrap;width:${config.signatureWidth}%;${config.signatureAlign === "center" ? "margin-left:auto;margin-right:auto" : config.signatureAlign === "right" ? "margin-left:auto" : ""}}.line{display:inline-block;border-bottom:1px solid #555;flex:1;height:16px}.line.short{width:80px;flex:none}.signed-page{position:relative;box-sizing:border-box;height:269mm;overflow:hidden}.signed-page .totals{margin-bottom:0}.signed-page footer{position:absolute;bottom:0;left:0;right:0;display:flex;justify-content:space-between;gap:16px;border-top:1px solid #aaa;padding-top:7px;color:#666;font-size:10px}.signed-page footer span:last-child{margin-left:auto;white-space:nowrap}</style></head><body>${body}</body></html>`;
+  return `<html><head><meta charset="utf-8"><title>评委投票情况确认单</title><style>${DOCUMENT_SECURITY_CSS}@page{size:A4 portrait;margin:14mm}body{margin:0;font-family:SimSun,serif;font-size:12px;color:#30302d}h2,h3{text-align:center;font-weight:normal;letter-spacing:2px;margin:4px 0}.meta{text-align:center;color:#666}.custom-header{text-align:center;border-bottom:1px solid #aaa;padding-bottom:7px;margin-bottom:10px;color:#666;white-space:pre-wrap}table{border-collapse:collapse;width:100%;margin-top:16px}thead{display:table-header-group}th,td{border:1px solid #888;padding:6px;text-align:left}th{font-weight:normal}.sheet{page-break-after:always}.sheet:last-child{page-break-after:auto}.sign{position:absolute;left:0;right:0;bottom:${config.signatureBottom}mm;display:flex;justify-content:${align};align-items:flex-end;gap:8px;white-space:nowrap;width:${config.signatureWidth}%;${config.signatureAlign === "center" ? "margin-left:auto;margin-right:auto" : config.signatureAlign === "right" ? "margin-left:auto" : ""}}.line{display:inline-block;border-bottom:1px solid #555;flex:1;height:16px}.line.short{width:80px;flex:none}.signed-page{position:relative;box-sizing:border-box;height:269mm;overflow:hidden}.signed-page .document-watermark{position:absolute;inset:0}.signed-page .totals{margin-bottom:0}.signed-page footer{position:absolute;bottom:0;left:0;right:0;display:flex;justify-content:space-between;gap:16px;border-top:1px solid #aaa;padding-top:7px;color:#666;font-size:10px}.signed-page footer span:last-child{margin-left:auto;white-space:nowrap}</style></head><body>${body}</body></html>`;
 }
