@@ -6,7 +6,9 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Shell, PageTitle, Panel } from "@/components/Shell";
 import { ADMIN_NAV } from "@/components/adminNav";
-import { useSession } from "@/lib/session";
+import { useSession, useSchool } from "@/lib/session";
+import { SelectedSessionDialog } from "@/components/SelectedSessionDialog";
+import { selectedSessionPayload, type SelectedCandidate } from "@/lib/selectedSession";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { OfflineGroupRecommend } from "@/components/OfflineGroupRecommend";
 import { PaperBallotWorkbench } from "@/components/PaperBallotWorkbench";
@@ -56,6 +58,8 @@ function CandidatesPage() {
   const [filterCategory, setFilterCategory] = useState("all");
   const [printing, setPrinting] = useState(false);
   const [ballotOpen, setBallotOpen] = useState(false);
+  const [sessionPool, setSessionPool] = useState<SelectedCandidate[] | null>(null);
+  const school = useSchool(session?.schoolId);
   const [showAdd, setShowAdd] = useState(false);
   const [form, setForm] = useState({
     full_name: "",
@@ -292,6 +296,20 @@ function CandidatesPage() {
   }
 
   const printRows = candidateList.filter((c) => selected.has(c.id));
+
+  function openSelectedSession() {
+    if (!session?.schoolId || !school.data?.name) {
+      toast.error("正在确认学校信息，请稍后再试");
+      return;
+    }
+    const pool = candidateList.filter((c) => selected.has(c.id));
+    try {
+      selectedSessionPayload(session.schoolId, "名单核对", "1", pool.map((c) => c.id), pool);
+      setSessionPool(pool);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "请重新勾选人员");
+    }
+  }
 
 
   async function batchDelete() {
@@ -548,6 +566,7 @@ function CandidatesPage() {
                 onChange={(e) => {
                   setFilterCategory(e.target.value);
                   setPage(1);
+                  setSelected(new Set());
                 }}
                 className="h-8 border border-border bg-card px-2 text-[12px] text-foreground"
               >
@@ -599,6 +618,10 @@ function CandidatesPage() {
               defaultCategoryId={filterCategory}
             />
           </div>
+          {printRows.length > 0 ? <div className="no-print mb-6 flex flex-wrap items-center justify-between gap-3 border-y py-4">
+            <span className="text-sm">已勾选 {printRows.length} 人</span>
+            <Button onClick={openSelectedSession} disabled={!school.data || busy} className="rounded-none">为所选 {printRows.length} 人发起投票场次</Button>
+          </div> : null}
           <div className="no-print space-y-3">
             {candidateList.length === 0 && allCandidates.length > 0 ? (
               <p className="hairline-t pt-6 text-[12px] tracking-[0.1em] text-muted-foreground">
@@ -622,6 +645,7 @@ function CandidatesPage() {
               >
                 <input
                   type="checkbox"
+                  aria-label={`选择${c.full_name}`}
                   checked={selected.has(c.id)}
                   onChange={(e) =>
                     setSelected((prev) => {
@@ -754,6 +778,14 @@ function CandidatesPage() {
         />
       </div>
       {dialog}
+      {sessionPool && session?.schoolId ? <SelectedSessionDialog
+        schoolId={session.schoolId}
+        schoolName={school.data?.name ?? ""}
+        categoryName={nameOf(categories.data, sessionPool[0]?.category_id ?? null)}
+        candidates={sessionPool}
+        onClose={() => setSessionPool(null)}
+        onCreated={() => setSelected(new Set())}
+      /> : null}
     </Shell>
   );
 }
