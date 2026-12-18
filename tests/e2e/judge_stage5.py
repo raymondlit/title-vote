@@ -181,25 +181,34 @@ async def main():
             def row(jp,n): return jp.get_by_role('row',name=re.compile('^'+n+'，'))
             async def tap(jp,n,label,touch=False):
                 b=row(jp,n).get_by_role('button',name=label,exact=True)
+                await b.scroll_into_view_if_needed()
+                await expect(b).to_be_in_viewport()
+                before=await jp.evaluate('window.scrollY')
                 await (b.tap() if touch else b.click())
+                await expect(row(jp,n)).to_have_attribute('data-active','true')
+                after=await jp.evaluate('window.scrollY')
+                assert after==before, f'{n}表态后页面滚动：{before}→{after}'
             jc,jp=judge_pages[0]
             seq=await order(jp); report['judge_order']=seq
             assert seq[0]=='孙候选' and len(seq)==5
             t=time.perf_counter()
             await tap(jp,seq[0],'推荐')
+            await expect(jp.locator('tr.vote-candidate-row[data-active=true]')).to_have_attribute('aria-label',seq[0]+'，推荐')
+            report['timings_ms']['in_place_pick']=round((time.perf_counter()-t)*1000,1)
+            report['checks'].append('首次表态后保持当前人员，不自动跳行')
+            await jp.keyboard.press('ArrowDown')
             await expect(jp.locator('tr.vote-candidate-row[data-active=true]')).to_have_attribute('aria-label',seq[1]+'，未表态')
-            report['timings_ms']['auto_advance']=round((time.perf_counter()-t)*1000,1)
-            report['checks'].append('首次表态后自动定位到下一位未表态')
             await jp.keyboard.press('2')
             await expect(row(jp,seq[1])).to_have_attribute('aria-label',seq[1]+'，不推荐')
-            await expect(jp.locator('tr.vote-candidate-row[data-active=true]')).to_have_attribute('aria-label',seq[2]+'，未表态')
-            await jp.keyboard.press('k')
-            assert (await active(jp))==[seq[1]]
+            await expect(jp.locator('tr.vote-candidate-row[data-active=true]')).to_have_attribute('aria-label',seq[1]+'，不推荐')
             await jp.keyboard.press('1')
             await expect(row(jp,seq[1])).to_have_attribute('aria-label',seq[1]+'，推荐')
-            await jp.wait_for_timeout(500)
-            assert (await active(jp))==[seq[1]], await active(jp)
-            report['checks'].append('键盘1/2表态、k上移；修改已表态人员不跳转')
+            await expect(jp.locator('tr.vote-candidate-row[data-active=true]')).to_have_attribute('aria-label',seq[1]+'，推荐')
+            await jp.keyboard.press('k')
+            await expect(jp.locator('tr.vote-candidate-row[data-active=true]')).to_have_attribute('aria-label',seq[0]+'，推荐')
+            await jp.keyboard.press('1')
+            await expect(jp.locator('tr.vote-candidate-row[data-active=true]')).to_have_attribute('aria-label',seq[0]+'，推荐')
+            report['checks'].append('数字键表态保持当前人员，方向键可主动移动，修改已表态人员不跳转')
             # over quota: 2 recommended already
             await tap(jp,seq[2],'推荐')
             await expect(jp.get_by_role('alertdialog')).to_contain_text('超出名额')
@@ -227,7 +236,7 @@ async def main():
             seq2=await order(jp); assert seq2==seq
             for n,l in [(seq[0],'推荐'),(seq[1],'不推荐'),(seq[2],'不推荐'),(seq[3],'推荐')]:
                 await tap(jp,n,l,True)
-            await expect(jp.locator('tr.vote-candidate-row[data-active=true]')).to_have_attribute('aria-label',seq[4]+'，未表态')
+            await expect(jp.locator('tr.vote-candidate-row[data-active=true]')).to_have_attribute('aria-label',seq[3]+'，推荐')
             await tap(jp,seq[4],'推荐',True)
             await expect(jp.get_by_role('alertdialog')).to_contain_text('超出名额')
             await jp.get_by_role('button',name='继续投票（保留选择，稍后调整）',exact=True).click()
@@ -236,7 +245,7 @@ async def main():
             await expect(jp.get_by_text('表态完成 5/5',exact=True)).to_be_visible()
             assert not await jp.evaluate('document.documentElement.scrollWidth>innerWidth')
             await snap(jp,'3_ipad_done')
-            report['checks'].append('iPad触控逐一表态自动推进、超额拦截、撤销改选完成5/5')
+            report['checks'].append('iPad触控逐一表态保持当前人员、超额拦截、撤销改选完成5/5')
             report['flow_http_errors']=list(report['http_errors'])
             assert not report['flow_http_errors'] and not report['page_errors']
             report['passed']=True

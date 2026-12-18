@@ -21,8 +21,6 @@ type Props = {
   onPending: () => void;
   emptyText: string;
   onShowAll: () => void;
-  /** Jump to the next undecided person after a first decision (default on). */
-  autoAdvance?: boolean;
   /** Show the third option (abstain). */
   abstain?: boolean;
 };
@@ -30,6 +28,7 @@ type Props = {
 /** A single ordered DOM serves both the desktop table and touch-friendly narrow layout. */
 export function VoteCandidateList(props: Props) {
   const rows = useRef(new Map<string, HTMLTableRowElement>());
+  const suppressScrollFor = useRef<string | null>(null);
   const { activeId, candidates } = props;
   const columnCount = 3 + Number(props.showVotes) + Number(props.showNotes);
   const totalCount = props.totalCount ?? candidates.length;
@@ -37,21 +36,25 @@ export function VoteCandidateList(props: Props) {
     if (!activeId) return;
     const row = rows.current.get(activeId);
     if (!row) return;
+    const suppressScroll = suppressScrollFor.current === activeId;
+    suppressScrollFor.current = null;
     const rect = row.getBoundingClientRect();
     const toolbarBottom = document.querySelector(".vote-toolbar")?.getBoundingClientRect().bottom ?? 0;
-    if (rect.top < Math.max(0, toolbarBottom) || rect.bottom > window.innerHeight) {
+    if (!suppressScroll && (rect.top < Math.max(0, toolbarBottom) || rect.bottom > window.innerHeight)) {
       row.scrollIntoView({ behavior: candidateScrollBehavior(totalCount, window.matchMedia("(prefers-reduced-motion: reduce)").matches), block: "center" });
     }
-    row?.focus({ preventScroll: true });
+    row.focus({ preventScroll: true });
   }, [activeId, totalCount]);
 
   // Latest props behind refs keep row callbacks stable, so memoized rows skip re-rendering.
   const latest = useRef(props);
   latest.current = props;
-  const advanceFrom = useRef<string | null>(null);
-  const activate = useCallback((id: string) => latest.current.onActivate(id), []);
+  const activate = useCallback((id: string) => {
+    // Pointer, focus and numeric-key decisions never move the reading position.
+    suppressScrollFor.current = id;
+    latest.current.onActivate(id);
+  }, []);
   const pick = useCallback((id: string, value: VotePick) => {
-    if (!latest.current.choices[id]) advanceFrom.current = id;
     latest.current.onPick(id, value);
   }, []);
   useEffect(() => {
@@ -75,29 +78,17 @@ export function VoteCandidateList(props: Props) {
       }
       const id = activeId && ids.includes(activeId) ? activeId : ids[0];
       if (!id) return;
-      props.onActivate(id);
-      // Same handler as clicks/taps, so keyboard decisions also auto-advance.
+      activate(id);
+      // Keyboard decisions use the same in-place handler as clicks and taps.
       pick(id, action);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [props, activeId, candidates, pick]);
+  }, [props, activeId, candidates, activate, pick]);
 
   const registerRow = useCallback((id: string, element: HTMLTableRowElement | null) => {
     if (element) rows.current.set(id, element); else rows.current.delete(id);
   }, []);
-  // After a first decision is accepted, move focus to the next undecided person.
-  useEffect(() => {
-    const from = advanceFrom.current;
-    if (!from || !props.choices[from]) return;
-    advanceFrom.current = null;
-    if (props.autoAdvance === false) return;
-    const start = candidates.findIndex((c) => c.id === from);
-    const order = [...candidates.slice(start + 1), ...candidates.slice(0, Math.max(start, 0))];
-    const next = order.find((c) => !props.choices[c.id]);
-    if (next) props.onActivate(next.id);
-  }, [props, candidates]);
-
   return (
     <table className="vote-candidate-table w-full">
       <thead><tr className="hairline-b text-left text-muted-foreground">
