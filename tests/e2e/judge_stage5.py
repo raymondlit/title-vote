@@ -20,7 +20,6 @@ async def login(page, username,password):
     await page.locator('button[type=submit]').click()
 
 async def snap(page,name):
-    await page.wait_for_timeout(300)
     await page.screenshot(path=str(ROOT/(name+'.png')))
 
 async def main():
@@ -38,10 +37,13 @@ async def main():
         await superpage.get_by_role('button',name='添加',exact=True).click()
         await expect(superpage.get_by_text('高校已添加',exact=True)).to_be_visible()
         created=True
+        judge_pages=[]
+        admin_context=None
         try:
             await superpage.reload()
             await expect(superpage.get_by_role('heading',name='高校与管理员',exact=True)).to_be_visible()
             await superpage.get_by_role('button',name=re.compile(r'^管理员（')).click()
+            await expect(superpage.locator('select').first).to_contain_text(NAME)
             await superpage.locator('select').first.select_option(label=NAME)
             await superpage.get_by_label('管理员姓名',exact=True).fill('阶段五演练管理员')
             await superpage.get_by_role('button',name='生成账号',exact=True).click()
@@ -95,9 +97,10 @@ async def main():
             await page.get_by_label('按参评类型筛选').select_option(label='正高级')
             await expect(page.get_by_label('孙候选的序号')).to_have_value('1')
             rows=page.locator('div.hairline-t').filter(has=page.get_by_role('button',name='置顶',exact=True))
-            assert await rows.count()==5
+            await expect(rows).to_have_count(5)
+            await expect(rows.filter(has_text='计算机科学')).to_have_count(2)
+            await expect(rows.filter(has_text='机械工程')).to_have_count(3)
             groups=[await r.inner_text() for r in await rows.all()]
-            assert sum('计算机科学' in s for s in groups)==2 and sum('机械工程' in s for s in groups)==3
             report['checks'].append('参评人5/5、正高级类别、2+3分组、置顶并刷新持久化通过')
             await snap(page,'2_candidates_saved')
             await page.goto(BASE+'/admin/judges')
@@ -133,7 +136,7 @@ async def main():
             await inputs.nth(1).fill('1.5')
             t=time.perf_counter()
             await page.get_by_role('button',name='保存规则',exact=True).click()
-            await page.wait_for_timeout(1200)
+            await expect(page.locator('[data-sonner-toast]').filter(has_text='参评总数须为正整数')).to_be_visible()
             report['decimal_probe']=await page.locator('[data-sonner-toast]').all_inner_texts()
             assert any('参评总数须为正整数' in s for s in report['decimal_probe'])
             await snap(page,'6_decimal_rule')
@@ -165,7 +168,6 @@ async def main():
             await page.keyboard.press('Escape')
             await row.get_by_role('button',name='开启投票',exact=True).click()
             await expect(row.get_by_role('button',name='结束投票',exact=True)).to_be_visible()
-            judge_pages=[]
             for i,(name,user,pw) in enumerate(creds[:2]):
                 jc=await browser.new_context(viewport={'width':1280,'height':1800} if i==0 else {'width':820,'height':1180},has_touch=i>0)
                 jp=await jc.new_page()
@@ -179,14 +181,23 @@ async def main():
             async def active(jp):
                 return await jp.locator('tr.vote-candidate-row[data-active=true]').evaluate_all('rs=>rs.map(r=>r.getAttribute("aria-label").split("，")[0])')
             def row(jp,n): return jp.get_by_role('row',name=re.compile('^'+n+'，'))
-            async def tap(jp,n,label,touch=False):
+            async def tap(jp,n,label,touch=False,modal=False):
                 b=row(jp,n).get_by_role('button',name=label,exact=True)
                 await b.scroll_into_view_if_needed()
                 await expect(b).to_be_in_viewport()
-                before=await jp.evaluate('window.scrollY')
+                metrics="""()=>{const d=document.documentElement;const t=document.querySelector('.vote-toolbar');const r=document.querySelector('tr.vote-candidate-row[data-active=true]');const f=document.querySelector('.vote-reading')?.nextElementSibling;return {scrollY,scrollHeight:d.scrollHeight,innerHeight,maxScroll:d.scrollHeight-innerHeight,toolbar:t?{height:t.getBoundingClientRect().height,top:t.getBoundingClientRect().top,text:t.innerText}:null,active:r?{top:r.getBoundingClientRect().top,height:r.getBoundingClientRect().height}:null,footer:f?{height:f.getBoundingClientRect().height,top:f.getBoundingClientRect().top,text:f.innerText,leftHeight:f.firstElementChild?.getBoundingClientRect().height}:null}}"""
+                before_metrics=await jp.evaluate(metrics)
+                before=before_metrics['scrollY']
                 await (b.tap() if touch else b.click())
-                await expect(row(jp,n)).to_have_attribute('data-active','true')
-                after=await jp.evaluate('window.scrollY')
+                if modal:
+                    await expect(jp.get_by_role('alertdialog')).to_be_visible()
+                else:
+                    await expect(row(jp,n)).to_have_attribute('data-active','true')
+                after_metrics=await jp.evaluate(metrics)
+                after=after_metrics['scrollY']
+                if after!=before:
+                    report['scroll_diagnostics']={'candidate':n,'before':before_metrics,'after':after_metrics}
+                    await snap(jp,'scroll_mismatch')
                 assert after==before, f'{n}表态后页面滚动：{before}→{after}'
             jc,jp=judge_pages[0]
             seq=await order(jp); report['judge_order']=seq
@@ -206,11 +217,13 @@ async def main():
             await expect(jp.locator('tr.vote-candidate-row[data-active=true]')).to_have_attribute('aria-label',seq[1]+'，推荐')
             await jp.keyboard.press('k')
             await expect(jp.locator('tr.vote-candidate-row[data-active=true]')).to_have_attribute('aria-label',seq[0]+'，推荐')
+            await jp.keyboard.press('2')
+            await expect(jp.locator('tr.vote-candidate-row[data-active=true]')).to_have_attribute('aria-label',seq[0]+'，不推荐')
             await jp.keyboard.press('1')
             await expect(jp.locator('tr.vote-candidate-row[data-active=true]')).to_have_attribute('aria-label',seq[0]+'，推荐')
             report['checks'].append('数字键表态保持当前人员，方向键可主动移动，修改已表态人员不跳转')
             # over quota: 2 recommended already
-            await tap(jp,seq[2],'推荐')
+            await tap(jp,seq[2],'推荐',modal=True)
             await expect(jp.get_by_role('alertdialog')).to_contain_text('超出名额')
             await jp.keyboard.press('1')
             await expect(jp.locator('tr.vote-candidate-row[aria-label^="'+seq[3]+'，"]')).to_have_attribute('aria-label',seq[3]+'，未表态')
@@ -237,7 +250,7 @@ async def main():
             for n,l in [(seq[0],'推荐'),(seq[1],'不推荐'),(seq[2],'不推荐'),(seq[3],'推荐')]:
                 await tap(jp,n,l,True)
             await expect(jp.locator('tr.vote-candidate-row[data-active=true]')).to_have_attribute('aria-label',seq[3]+'，推荐')
-            await tap(jp,seq[4],'推荐',True)
+            await tap(jp,seq[4],'推荐',True,modal=True)
             await expect(jp.get_by_role('alertdialog')).to_contain_text('超出名额')
             await jp.get_by_role('button',name='继续投票（保留选择，稍后调整）',exact=True).click()
             await tap(jp,seq[4],'推荐',True)
@@ -262,7 +275,7 @@ async def main():
         finally:
             report['phase']='cleanup'
             for jc,jp in judge_pages: await jc.close()
-            await admin_context.close()
+            if admin_context is not None: await admin_context.close()
             # Destructive cleanup is scoped only to the unique school created above.
             await superpage.reload()
             await superpage.get_by_role('button',name=re.compile(r'^高校（')).click()

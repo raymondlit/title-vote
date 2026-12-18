@@ -558,7 +558,7 @@ function VotePage() {
               <span className={overLimit ? "text-destructive" : "text-vote-recommend"}>已{labels.recommend} {recommendCount}{maxRecommend > 0 ? `/${maxRecommend}` : ""}</span>
               {remaining !== null ? <span className={remaining < 0 ? "text-destructive" : "text-muted-foreground"}>{remaining < 0 ? `超额 ${-remaining} 人` : `剩余 ${remaining} 人`}</span> : null}
             </div>
-            <div className={`mt-1 ${blockReason ? "text-muted-foreground" : "text-vote-recommend"}`}>
+            <div className={`mt-1 min-h-10 ${blockReason ? "text-muted-foreground" : "text-vote-recommend"}`}>
               {blockReason ?? <span className="inline-flex items-center gap-1"><CheckCircle2 className="h-4 w-4 shrink-0" />符合规则，可以提交</span>}
             </div>
           </div>
@@ -599,9 +599,17 @@ function VotePage() {
           <Crosshair className="mr-1.5 h-4 w-4" />
           {missing === 0 ? "已全部表态" : `定位下一个未表态（${missing}）`}
         </Button>
-        {maxRecommend > 0 && recommendCount === maxRecommend && missing > 0 && !saving ? (
-          <Button variant="outline" onClick={() => setFillOpen(true)} className="min-h-11 h-auto whitespace-normal rounded-none text-vote-reject">
-            <CheckCircle2 className="mr-1.5 h-4 w-4" />剩余 {missing} 人全部设为{labels.not_recommend}
+        {maxRecommend > 0 && recommendCount === maxRecommend && !saving ? (
+          <Button
+            variant="outline"
+            disabled={missing === 0}
+            aria-hidden={missing === 0}
+            tabIndex={missing === 0 ? -1 : undefined}
+            onClick={() => setFillOpen(true)}
+            className={`min-h-11 h-auto whitespace-normal rounded-none ${missing === 0 ? "invisible" : "text-vote-reject"}`}
+          >
+            <CheckCircle2 className="mr-1.5 h-4 w-4" />
+            剩余 {missing} 人全部设为{labels.not_recommend}
           </Button>
         ) : null}
         {filterIds && filter !== "all" ? (
@@ -662,7 +670,7 @@ function VotePage() {
         </aside>
       ) : null}
 
-      <div className="mt-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mt-8 flex flex-col gap-4 max-lg:min-h-[66px] sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap gap-x-6 gap-y-1 text-[12px] tracking-[0.14em]">
           <span className={overLimit ? "text-destructive" : "text-muted-foreground"}>
             已{labels.recommend} {recommendCount}
