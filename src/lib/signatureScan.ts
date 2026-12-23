@@ -106,12 +106,13 @@ export async function scanSignatureRows(page: ScanPage, pageNumber: number, layo
     onProgress("正在加载本地中文识别工具…");
     try {
       const { createWorker, OEM, PSM } = await import("tesseract.js");
-      const response = await fetch(model.url, { signal });
-      if (!response.ok) throw new Error("识别资源暂不可用");
-      const data = new Uint8Array(await response.arrayBuffer());
-      const pending = createWorker([{ code: "chi_sim", data }], OEM.LSTM_ONLY, { workerPath: new URL(ocrWorkerUrl, window.location.href).href, corePath: new URL(ocrCoreUrl, window.location.href).href, gzip: false, cacheMethod: "none", errorHandler: () => { /* Caller shows a safe manual-match fallback. */ } });
+      // v7's Lang-object initialization uses the bytes as a language name.
+      // Use a string code and our own same-origin model directory instead.
+      let failInitialization: (reason: Error) => void = () => {};
+      const initializationFailure = new Promise<never>((_, reject) => { failInitialization = reject; });
+      const pending = createWorker("chi_sim", OEM.LSTM_ONLY, { workerPath: new URL(ocrWorkerUrl, window.location.href).href, corePath: new URL(ocrCoreUrl, window.location.href).href, langPath: new URL(".",new URL(model.url,window.location.href)).href, gzip: false, cacheMethod: "none", errorHandler: () => failInitialization(new Error("中文识别工具暂不可用")) });
       void pending.then((loaded) => { if (signal.aborted) void loaded.terminate(); }, () => {});
-      worker = await abortable(pending,signal);
+      worker = await abortable(Promise.race([pending,initializationFailure]),signal);
       if (signal.aborted) throw new Error("已取消识别");
       await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_LINE });
     } catch { if (signal.aborted) throw new Error("已取消识别"); ocrFailed = true; }
