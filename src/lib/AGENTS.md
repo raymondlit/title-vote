@@ -1,2 +1,3 @@
 # src/lib rules
 - Judge signatures (`judgeSignature.ts`) live in `judge_signatures` (admin-managed, judge reads own only), not on `judges`, whose rows the whole school can read; ballots snapshot the bound signature through the `ballots_bind_signature` insert trigger when `submit_ballot(..., _sign)` signs, so clients never upload a snapshot and later rebinding cannot alter submitted ballots.
+- Signing is a judge-only act: `BallotPayload.sign` is frozen with the queued ballot, and after submission `signOwnBallot` may set only `ballots.signed_at` once (column grant + `ballots_self_sign` policy + `ballots_sign_update` trigger, which rebinds the image and blocks every other change), so nobody can sign for a judge or alter a submitted ballot.

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useJudgePresence, type PresenceStage } from "@/lib/judgePresence";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { PageTitle, Panel } from "@/components/Shell";
@@ -12,12 +12,14 @@ import { pickVotingRule } from "@/lib/voteRules";
 import { effectiveRoundRule, fetchAllBallotItems } from "@/lib/rounds";
 import { voteLabels } from "@/lib/voteLabels";
 import { createDraftSaver, saveVoteDraft } from "@/lib/voteDraft";
-import { ballotItemsKey } from "@/lib/ballotReceipt";
+import { ballotItemsKey, type BallotReceipt } from "@/lib/ballotReceipt";
+import { fetchSignatures, signOwnBallot } from "@/lib/judgeSignature";
+import { Checkbox } from "@/components/ui/checkbox";
 import { abstainEnabled } from "@/lib/voteLabels";
 import { quotaStatus } from "@/lib/voteRules";
 import { fillRemainingRejected, matchesFilter, nextPendingId, type VoteFilter } from "@/lib/voteNav";
 import { Button } from "@/components/ui/button";
-import { Crosshair, Type, Minus, Plus, CheckCircle2 } from "lucide-react";
+import { Crosshair, Type, Minus, Plus, CheckCircle2, PenLine } from "lucide-react";
 import { VoteCandidateList } from "@/components/VoteCandidateList";
 import { ListSkeleton } from "@/components/DataState";
 import {
@@ -132,7 +134,7 @@ function VotePage() {
         .from("voting_rules")
         .select("category_id, group_id, total_count, max_recommend, allow_abstain, require_all")
         .eq("school_id", vs.school_id), supabase
-        .from("ballots").select("id, submitted_at")
+        .from("ballots").select("id, submitted_at, signed_at, signature_data")
         .eq("session_id", sessionId).eq("judge_id", judge.id).maybeSingle(),
       ]);
       if (rulesResult.error) throw rulesResult.error;
@@ -153,6 +155,31 @@ function VotePage() {
         groupNames,
       };
     },
+  });
+
+  // 本人已绑定的手写签名（只有管理员能绑定）。读取失败时按“未绑定”处理，不影响投票。
+  const judgeId = data?.judge?.id;
+  const ownSignature = useQuery({
+    queryKey: ["own-signature", judgeId, session?.userId],
+    enabled: !!judgeId,
+    staleTime: 60_000,
+    queryFn: async () => (judgeId ? ((await fetchSignatures([judgeId]))[0] ?? null) : null),
+  });
+  const boundSignature = ownSignature.data?.signature_data ?? null;
+  const [signOnSubmit, setSignOnSubmit] = useState(true);
+  const [signOpen, setSignOpen] = useState(false);
+  const queryClient = useQueryClient();
+  const signNow = useMutation({
+    mutationFn: (ballotId: string) => signOwnBallot(ballotId),
+    onSuccess: (signed) => {
+      queryClient.setQueryData<{ ballot: BallotReceipt | null }>(
+        ["vote-session", sessionId, session?.userId],
+        (previous) => previous?.ballot ? { ...previous, ballot: { ...previous.ballot, ...signed } } : previous,
+      );
+      setSignOpen(false);
+      toast.success("已使用本人手写签名完成签署");
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "签署未完成，请稍后重试"),
   });
 
   // Immutable submitted details have their own query. A read failure must never
@@ -311,6 +338,10 @@ function VotePage() {
 
   // 已提交：确认单
   if (data.ballot) {
+    const ballot: BallotReceipt = data.ballot;
+    const signedAt = ballot.signed_at;
+    // 已签署时优先显示固定在选票上的签名；刚提交尚未读回时显示本人已绑定的同一张。
+    const receiptSignature = signedAt ? (ballot.signature_data ?? boundSignature) : null;
     const map = new Map((confirmation.data ?? []).map((i) => [i.candidate_id, i.choice as Choice]));
     const resultClass = (choice: Choice | undefined) =>
       choice === "recommend"
@@ -333,6 +364,35 @@ function VotePage() {
           {!confirmation.data && <p className="mt-2 text-muted-foreground">{confirmation.isError ? "确认单明细暂时无法加载；选票已提交，无需再次投票。" : "正在加载确认单明细；选票已提交，无需再次投票。"}</p>}
           {confirmation.isError && <Button variant="outline" className="mt-3" disabled={confirmation.isFetching} onClick={() => void confirmation.refetch()}>重试加载确认单</Button>}
         </div>
+        <div className="no-print mb-6 flex flex-wrap items-center gap-x-6 gap-y-3 border p-4 text-[12px] tracking-[0.1em]" data-testid="signature-status">
+          {signedAt ? (
+            <span className="inline-flex items-center gap-2 text-vote-recommend"><PenLine className="size-4" />已于 {new Date(signedAt).toLocaleString("zh-CN")} 使用本人手写签名签署，不可撤销。</span>
+          ) : boundSignature ? (
+            <>
+              <span className="min-w-0 flex-1 text-muted-foreground">本表决确认单尚未签署。管理员已为您绑定手写签名，可一键完成签署，无需再纸质手签。</span>
+              <Button className="h-10 rounded-none text-[12px] tracking-[0.2em]" onClick={() => setSignOpen(true)}><PenLine className="mr-1.5 size-4" />一键签署确认</Button>
+            </>
+          ) : (
+            <span className="text-muted-foreground">{ownSignature.isPending ? "正在读取您的签名绑定状态…" : "管理员尚未为您绑定手写签名，请打印确认单后手写签字。"}</span>
+          )}
+        </div>
+        <AlertDialog open={signOpen} onOpenChange={(open) => { if (!signNow.isPending) setSignOpen(open); }}>
+          <AlertDialogContent className="rounded-none">
+            <AlertDialogHeader>
+              <AlertDialogTitle className="text-[14px] tracking-[0.16em]">确认签署</AlertDialogTitle>
+              <AlertDialogDescription className="text-[12px] leading-loose tracking-[0.1em]">
+                将使用下方您本人的手写签名签署「{data.vs.title}」表决确认单。签署后不可撤销。
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            {boundSignature ? <div className="flex h-24 items-center justify-center border bg-white p-2"><img src={boundSignature} alt={`${data.judge?.full_name ?? "评委"}的手写签名`} className="max-h-full max-w-full object-contain" /></div> : null}
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={signNow.isPending} className="rounded-none text-[12px] tracking-[0.2em]">暂不签署</AlertDialogCancel>
+              <AlertDialogAction disabled={signNow.isPending || !boundSignature} className="rounded-none text-[12px] tracking-[0.2em]" onClick={(e) => { e.preventDefault(); signNow.mutate(ballot.id); }}>
+                {signNow.isPending ? "正在签署…" : "确认签署"}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
         {confirmation.data ? <>
         <div className="print-area border bg-card p-10">
           <div className="mb-8 text-center">
@@ -369,9 +429,12 @@ function VotePage() {
               ))}
             </tbody>
           </table>
-          <div className="mt-16 flex justify-end pr-4 text-[12px] tracking-[0.16em]">
+          <div className="mt-16 flex items-end justify-end pr-4 text-[12px] tracking-[0.16em]">
             <span>评委签字：</span>
-            <span className="ml-2 inline-block w-48 border-b border-foreground/60" />
+            <span className="ml-2 inline-flex h-12 w-48 items-end justify-center border-b border-foreground/60">
+              {receiptSignature ? <img src={receiptSignature} alt={`${data.judge?.full_name ?? "评委"}的手写签名`} className="max-h-12 max-w-full bg-white object-contain" /> : null}
+            </span>
+            {signedAt ? <span className="ml-6">日期：{new Date(signedAt).toLocaleDateString("zh-CN")}</span> : null}
           </div>
         </div>
         <div className="no-print mt-8 flex gap-4">
@@ -412,6 +475,7 @@ function VotePage() {
             candidateId,
             choice,
           })),
+          ...(boundSignature && signOnSubmit ? { sign: true } : {}),
       }, data?.vs?.title ?? "投票");
       toast.info("选票已保存在本机，等待服务器确认，请勿清理浏览器数据");
     } catch (e) {
@@ -835,6 +899,16 @@ function VotePage() {
                 ))}
             </div>
           </div>
+          {boundSignature ? (
+            <label className="flex cursor-pointer items-center gap-4 border p-4 text-[12px] leading-relaxed tracking-[0.1em]">
+              <Checkbox checked={signOnSubmit} onCheckedChange={(v) => setSignOnSubmit(v === true)} aria-label="授权使用本人手写签名签署本表决单" />
+              <span className="min-w-0 flex-1">
+                授权使用本人手写签名签署本表决单
+                <span className="mt-1 block text-muted-foreground">提交时一并完成签署，无需再纸质手签；取消勾选则只提交，之后仍可在确认单上签署。</span>
+              </span>
+              <span className="flex h-14 w-36 shrink-0 items-center justify-center border bg-white p-1"><img src={boundSignature} alt="本人手写签名" className="max-h-full max-w-full object-contain" /></span>
+            </label>
+          ) : null}
           <AlertDialogFooter>
             <AlertDialogCancel className="rounded-none text-[12px] tracking-[0.2em]">
               返回修改
@@ -846,7 +920,7 @@ function VotePage() {
               }}
               className="rounded-none text-[12px] tracking-[0.2em]"
             >
-              确认提交
+              {boundSignature && signOnSubmit ? "确认提交并签署" : "确认提交"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

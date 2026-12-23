@@ -19,7 +19,7 @@ describe("server-acknowledged confirmation cache", () => {
     const items = client.getQueryData<{ choice: string }[]>(ballotItemsKey("ballot-1", "judge-1"));
     expect(items).toHaveLength(84);
     expect(items?.filter(i => i.choice === "recommend")).toHaveLength(57);
-    expect(client.getQueryData(key)).toEqual({ ballot: { id: "ballot-1", submitted_at: result.submittedAt }, candidates: ["kept"], vs: { title: "首轮" } });
+    expect(client.getQueryData(key)).toEqual({ ballot: { id: "ballot-1", submitted_at: result.submittedAt, signed_at: null, signature_data: null }, candidates: ["kept"], vs: { title: "首轮" } });
     expect(client.getQueryData(ballotItemsKey("ballot-1", "judge-2"))).toBeUndefined();
     client.clear();
   });
@@ -50,7 +50,7 @@ describe("server-acknowledged confirmation cache", () => {
     await task;
     expect(queue.entries).toHaveLength(0);
     expect(client.getQueryData<{ choice: string }[]>(ballotItemsKey("ballot-1", "judge-1"))?.filter(i => i.choice === "recommend")).toHaveLength(57);
-    expect(client.getQueryData(["vote-session", "round-1", "judge-1"])).toEqual({ ballot: { id: result.ballotId, submitted_at: result.submittedAt } });
+    expect(client.getQueryData(["vote-session", "round-1", "judge-1"])).toEqual({ ballot: { id: result.ballotId, submitted_at: result.submittedAt, signed_at: null, signature_data: null } });
     client.clear();
   });
   it("does not allow a delayed pre-commit read to overwrite a successful receipt", async () => {
@@ -65,7 +65,15 @@ describe("server-acknowledged confirmation cache", () => {
     finishRead({ ballot: null });
     await request;
     await Promise.resolve();
-    expect(client.getQueryData(key)).toEqual({ ballot: { id: result.ballotId, submitted_at: result.submittedAt } });
+    expect(client.getQueryData(key)).toEqual({ ballot: { id: result.ballotId, submitted_at: result.submittedAt, signed_at: null, signature_data: null } });
+    client.clear();
+  });
+  it("carries the server's signing time into the receipt when the judge authorised signing", async () => {
+    const client = new QueryClient();
+    const key = ["vote-session", "round-1", "judge-1"];
+    client.setQueryData(key, { ballot: null });
+    await cacheAcceptedBallot(client, { ...entry, sign: true }, { ...result, signedAt: "2026-12-04T05:00:01Z" });
+    expect(client.getQueryData(key)).toEqual({ ballot: { id: "ballot-1", submitted_at: result.submittedAt, signed_at: "2026-12-04T05:00:01Z", signature_data: null } });
     client.clear();
   });
 });

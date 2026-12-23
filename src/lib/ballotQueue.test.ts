@@ -7,6 +7,22 @@ function storage() {
 }
 const accepted = async () => ({ status: "accepted" as const, ballotId: "ballot-1", submittedAt: "2026-11-13" });
 describe("confirmed offline ballot delivery", () => {
+  it("keeps the judge's signing authorisation with the confirmed ballot across reload", async () => {
+    const store = storage();
+    new BallotQueue("judge-1", store, () => {}).enqueue({ ...payload, sign: true }, "第一轮");
+    const send = vi.fn(accepted);
+    await new BallotQueue("judge-1", store, () => {}).flush(true, async () => "judge-1", send, () => {});
+    expect(send).toHaveBeenCalledWith({ ...payload, sign: true });
+  });
+  it("never signs a ballot the judge confirmed without authorising a signature", async () => {
+    const store = storage();
+    new BallotQueue("judge-1", store, () => {}).enqueue(payload, "第一轮");
+    const send = vi.fn(accepted);
+    await new BallotQueue("judge-1", store, () => {}).flush(true, async () => "judge-1", send, () => {});
+    expect(send).toHaveBeenCalledWith(payload);
+    const sent: unknown[] = send.mock.calls[0] ?? [];
+    expect(sent[0]).not.toHaveProperty("sign");
+  });
   it("persists immutable confirmed choices across reload without sending offline", async () => {
     const store = storage();
     const queue = new BallotQueue("judge-1", store, () => {});

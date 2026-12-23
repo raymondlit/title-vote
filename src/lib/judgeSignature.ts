@@ -67,3 +67,26 @@ export async function removeSignature(judgeId: string): Promise<void> {
   const { error } = await supabase.from("judge_signatures").delete().eq("judge_id", judgeId);
   if (error) throw error;
 }
+
+export type BallotSignature = { signed_at: string; signature_data: string | null };
+
+/**
+ * 评委本人对已提交、尚未签署的选票补做签署。只提交“签署”这一动作，
+ * 签名图片与签署时间由数据库从管理员绑定的签名中取，签署后不可撤销。
+ */
+export async function signOwnBallot(ballotId: string): Promise<BallotSignature> {
+  const { data, error } = await supabase
+    .from("ballots")
+    .update({ signed_at: new Date().toISOString() })
+    .eq("id", ballotId)
+    .is("signed_at", null)
+    .select("signed_at, signature_data");
+  if (error) throw new Error(error.code === "P0001" && error.message ? error.message : "签署未完成，请稍后重试");
+  const signed = data?.[0];
+  if (signed?.signed_at) return { signed_at: signed.signed_at, signature_data: signed.signature_data };
+  // 没有改动任何行：可能已在别处签署，也可能场次已归档。读回实际状态再判断。
+  const current = await supabase.from("ballots").select("signed_at, signature_data").eq("id", ballotId).maybeSingle();
+  if (current.error) throw new Error("签署未完成，请稍后重试");
+  if (current.data?.signed_at) return { signed_at: current.data.signed_at, signature_data: current.data.signature_data };
+  throw new Error("本场投票已归档，无法在线签署，请在纸质确认单上签字");
+}

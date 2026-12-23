@@ -22,6 +22,7 @@ export const submitBallot = createServerFn({ method: "POST" })
         choices: z
           .array(z.object({ candidateId: z.string().uuid(), choice: choiceEnum }))
           .max(500),
+        sign: z.boolean().optional(),
       })
       .parse(input),
   )
@@ -35,19 +36,21 @@ export const submitBallot = createServerFn({ method: "POST" })
       if (judgeError) throw judgeError;
       if (!judge) return null;
       const { data: ballot, error } = await context.supabase.from("ballots")
-        .select("id, submitted_at").eq("session_id", data.sessionId).eq("judge_id", judge.id).maybeSingle();
+        .select("id, submitted_at, signed_at").eq("session_id", data.sessionId).eq("judge_id", judge.id).maybeSingle();
       if (error) throw error;
       if (!ballot) return null;
       const items = await fetchAllBallotItems(context.supabase, [ballot.id]);
       const stored = items.map(i => ({ candidateId: i.candidate_id, choice: i.choice })) as BallotChoice[];
       return sameBallot(data.choices, stored)
-        ? { status: "accepted", ballotId: ballot.id, submittedAt: ballot.submitted_at }
+        ? { status: "accepted", ballotId: ballot.id, submittedAt: ballot.submitted_at, signedAt: ballot.signed_at }
         : { status: "rejected", message: "服务器已有不同内容的选票；本次未覆盖，请查看表决确认单" };
     }
     try {
     const { data: result, error } = await context.supabase.rpc("submit_ballot", {
       _session_id: data.sessionId,
       _choices: data.choices,
+      // 签名图片由数据库从管理员绑定的签名中取，这里只传“本人是否授权”。
+      _sign: data.sign === true,
     });
     if (error) {
       const committed = await existing();
@@ -56,12 +59,13 @@ export const submitBallot = createServerFn({ method: "POST" })
         ? { status: "rejected", message: error.message || "选票未被接受，请检查场次与规则" }
         : { status: "retry", message: "暂时无法确认提交，选票已保留，将自动重试" };
     }
-    const out = (result ?? {}) as { ballotId?: string; submittedAt?: string };
+    const out = (result ?? {}) as { ballotId?: string; submittedAt?: string; signedAt?: string | null };
     if (!out.ballotId) return { status: "retry", message: "暂时无法确认提交，将自动核对重试" };
     return {
       status: "accepted",
       ballotId: out.ballotId,
       submittedAt: out.submittedAt ?? new Date().toISOString(),
+      signedAt: out.signedAt ?? null,
     };
     } catch {
       return { status: "retry", message: "连接不稳定，选票已保留，将自动核对重试" };

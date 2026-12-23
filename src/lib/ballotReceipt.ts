@@ -2,6 +2,8 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { DeliveryResult, QueueEntry } from "./ballotQueue";
 
 export type BallotItem = { ballot_id: string; candidate_id: string; choice: string };
+/** signature_data 为提交当时固定在选票上的签名；刚提交时尚未读回，为 null。 */
+export type BallotReceipt = { id: string; submitted_at: string; signed_at: string | null; signature_data: string | null };
 export const ballotItemsKey = (ballotId: string | undefined, userId: string | undefined) =>
   ["ballot-confirmation-items", ballotId, userId] as const;
 
@@ -17,8 +19,8 @@ export async function cacheAcceptedBallot(
   // Populate details before publishing the receipt so rendering never starts a redundant read.
   client.setQueryData<BallotItem[]>(ballotItemsKey(result.ballotId, entry.userId),
     entry.choices.map(c => ({ ballot_id: result.ballotId, candidate_id: c.candidateId, choice: c.choice })));
-  client.setQueryData<{ ballot: { id: string; submitted_at: string } | null }>(
+  client.setQueryData<{ ballot: BallotReceipt | null }>(
     ["vote-session", entry.sessionId, entry.userId],
-    previous => previous ? { ...previous, ballot: { id: result.ballotId, submitted_at: result.submittedAt } } : undefined,
+    previous => previous ? { ...previous, ballot: { id: result.ballotId, submitted_at: result.submittedAt, signed_at: result.signedAt ?? null, signature_data: null } } : undefined,
   );
 }
