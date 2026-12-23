@@ -22,6 +22,8 @@ import { importJudges, deleteJudge, getJudgePasswordBook, createJudge } from "@/
 import { useSession, useSchool } from "@/lib/session";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { JudgeCredentialSlip } from "@/components/JudgeCredentialSlip";
+import { JudgeSignatureImport } from "@/components/JudgeSignatureImport";
+import { fetchSignatureStatus } from "@/lib/judgeSignature";
 import { QrCode } from "lucide-react";
 
 const JUDGE_PAGE_SIZES = [10, 20, 40, 100] as const;
@@ -65,6 +67,7 @@ function JudgesPage() {
   >([]);
   const [showAdd, setShowAdd] = useState(false);
   const [slipJudgeId, setSlipJudgeId] = useState<string | null>(null);
+  const [showSignatures, setShowSignatures] = useState(false);
   const [committeeSearch, setCommitteeSearch] = useState("");
   const [committeeGroup, setCommitteeGroup] = useState("");
   const [committeePageSize, setCommitteePageSize] = useState(10);
@@ -174,6 +177,12 @@ function JudgesPage() {
   const groups = useQuery({ ...groupsQueryOptions(session.data?.schoolId), enabled: !!session.data?.schoolId });
 
   const judgeList = judges.data ?? [];
+  const signatureStatus = useQuery({
+    queryKey: ["judge-signature-status", session.data?.userId, judgeList.map((j) => j.id)],
+    queryFn: () => fetchSignatureStatus(judgeList.map((j) => j.id)),
+    enabled: !!session.data?.isAdmin && judges.isSuccess,
+  });
+  const signatureIds = new Set((signatureStatus.data ?? []).map((s) => s.judge_id));
   const totalPages = Math.max(1, Math.ceil(judgeList.length / pageSize));
   const currentPage = Math.min(page, totalPages);
   const pageStart = (currentPage - 1) * pageSize;
@@ -477,6 +486,7 @@ ${rows}</table>
 
   return (
     <Shell nav={ADMIN_NAV}>
+      {showSignatures && session.data?.userId && <JudgeSignatureImport judges={judgeList} userId={session.data.userId} onClose={() => setShowSignatures(false)} />}
       {slipJudgeId && <JudgeCredentialSlip judgeId={slipJudgeId} schoolName={school.data?.name ?? ""} slug={schoolSlug ?? ""} onClose={() => setSlipJudgeId(null)} />}
       <PageTitle
         title="评委管理"
@@ -764,6 +774,7 @@ ${rows}</table>
             <h2 className="text-[12px] tracking-[0.2em] text-muted-foreground">
               评委名单（{judgeList.length}）
             </h2>
+            <Button variant="outline" onClick={() => setShowSignatures(true)} disabled={!session.data?.isAdmin || !judgeList.length}>签到表签名管理</Button>
             <label className="flex items-center gap-2 text-[11px] tracking-[0.16em] text-muted-foreground">
               <input
                 type="checkbox"
@@ -832,6 +843,7 @@ ${rows}</table>
                 <span className="w-20">{j.full_name}</span>
                 <span className="w-40 text-muted-foreground">{j.unit ?? "—"}</span>
                 <span className="w-32 text-muted-foreground">{j.username}</span>
+                <span className="text-xs text-muted-foreground">{signatureStatus.isError ? "签名状态读取失败" : signatureStatus.isPending ? "签名状态读取中" : signatureIds.has(j.id) ? "签名已绑定" : "未绑定签名"}</span>
                 <Button variant="outline" size="sm" disabled={!schoolSlug} onClick={() => setSlipJudgeId(j.id)} aria-label={`查看${j.full_name}的应急凭条`}><QrCode /> 应急凭条</Button>
                 <select
                   value={j.committee_role}
