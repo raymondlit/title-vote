@@ -146,7 +146,7 @@ async def main():
                         report.setdefault('judge_request_errors',[]).append({'path':r.url.split('/rest/v1/')[-1].split('?')[0], 'status':r.status, 'error':await r.json()})
                 jp.on('response',judge_error)
                 await login(jp,user,pw)
-                await jp.wait_for_url(re.compile(r'.*/vote/[a-f0-9-]+$'),timeout=45000)
+                await expect(jp.get_by_role('heading',name='阶段六表态交互',exact=True)).to_be_visible(timeout=30000)
                 await expect(jp.get_by_role('row',name='孙候选，未表态',exact=True)).to_be_visible(timeout=30000)
                 return jc,jp
             # Logins are paced: this stage measures submissions, not auth rate limiting.
@@ -275,9 +275,12 @@ async def main():
             report['passed']=True
         except Exception as e:
             report['failure']=type(e).__name__
-            print('FAILED:',repr(e)); print(await page.locator('body').aria_snapshot())
-            if judge_pages: print(await judge_pages[0][1].locator('body').aria_snapshot())
-            raise
+            print('FAILED:',str(e).split('Aria snapshot:')[0])
+            for _,jp in judge_pages:
+                await jp.locator('input[type=password]').evaluate_all("els=>els.forEach(el=>el.value='')")
+                print(await jp.locator('body').aria_snapshot())
+            print(await page.locator('body').aria_snapshot())
+            raise RuntimeError(str(e).split('Aria snapshot:')[0]) from None
         finally:
             report['phase']='cleanup'
             for jc,jp in judge_pages: await jc.close()
