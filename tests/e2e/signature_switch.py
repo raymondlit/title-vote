@@ -205,6 +205,7 @@ async def main():
             await bind(j0,SIG1); await bind(j1,SIG1); await bind(j2,SIG1)
             async def set_switch(on):
                 await page.goto(BASE+'/admin/branding')
+                await expect(page.get_by_text(re.compile('本校登录页地址'))).to_be_visible()
                 box=page.get_by_role('checkbox',name=re.compile('启用评委手写签名自动带入'))
                 await expect(box).to_be_checked(checked=not on)
                 await box.set_checked(on)
