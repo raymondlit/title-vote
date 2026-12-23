@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SIGNATURE_MAX_CHARS, SIGNATURE_PREFIX, signatureProblem } from "./judgeSignature";
+import { SIGNATURE_MAX_CHARS, SIGNATURE_PREFIX, signatureEnabled, signatureProblem } from "./judgeSignature";
 
 describe("signatureProblem", () => {
   it("接受透明 PNG 的 data URL", () => {
@@ -19,5 +19,14 @@ describe("signatureProblem", () => {
   it("拒绝超过数据库上限的图片", () => {
     const big = SIGNATURE_PREFIX + "A".repeat(SIGNATURE_MAX_CHARS);
     expect(signatureProblem(big)).toBe("签名图片过大，请缩小后重试");
+  });
+});
+
+describe("signatureEnabled", () => {
+  it("默认开启，只有学校明确关闭时才停用手写签名自动带入", () => {
+    expect(signatureEnabled({ enable_judge_signature: true })).toBe(true);
+    expect(signatureEnabled({})).toBe(true);
+    expect(signatureEnabled(null)).toBe(true);
+    expect(signatureEnabled({ enable_judge_signature: false })).toBe(false);
   });
 });

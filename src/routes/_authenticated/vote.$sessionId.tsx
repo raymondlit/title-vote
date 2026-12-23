@@ -13,7 +13,7 @@ import { effectiveRoundRule, fetchAllBallotItems } from "@/lib/rounds";
 import { voteLabels } from "@/lib/voteLabels";
 import { createDraftSaver, saveVoteDraft } from "@/lib/voteDraft";
 import { ballotItemsKey, type BallotReceipt } from "@/lib/ballotReceipt";
-import { fetchSignatures, signOwnBallot } from "@/lib/judgeSignature";
+import { fetchSignatures, signatureEnabled, signOwnBallot } from "@/lib/judgeSignature";
 import { Checkbox } from "@/components/ui/checkbox";
 import { abstainEnabled } from "@/lib/voteLabels";
 import { quotaStatus } from "@/lib/voteRules";
@@ -159,13 +159,14 @@ function VotePage() {
 
   // 本人已绑定的手写签名（只有管理员能绑定）。读取失败时按“未绑定”处理，不影响投票。
   const judgeId = data?.judge?.id;
+  const signatureOn = signatureEnabled(school);
   const ownSignature = useQuery({
     queryKey: ["own-signature", judgeId, session?.userId],
-    enabled: !!judgeId,
+    enabled: !!judgeId && signatureOn,
     staleTime: 60_000,
     queryFn: async () => (judgeId ? ((await fetchSignatures([judgeId]))[0] ?? null) : null),
   });
-  const boundSignature = ownSignature.data?.signature_data ?? null;
+  const boundSignature = signatureOn ? (ownSignature.data?.signature_data ?? null) : null;
   const [signOnSubmit, setSignOnSubmit] = useState(true);
   const [signOpen, setSignOpen] = useState(false);
   const queryClient = useQueryClient();
@@ -339,7 +340,8 @@ function VotePage() {
   // 已提交：确认单
   if (data.ballot) {
     const ballot: BallotReceipt = data.ballot;
-    const signedAt = ballot.signed_at;
+    // 学校关闭手写签名自动带入时，确认单签字处留空，供打印后手签。
+    const signedAt = signatureOn ? ballot.signed_at : null;
     // 已签署时优先显示固定在选票上的签名；刚提交尚未读回时显示本人已绑定的同一张。
     const receiptSignature = signedAt ? (ballot.signature_data ?? boundSignature) : null;
     const map = new Map((confirmation.data ?? []).map((i) => [i.candidate_id, i.choice as Choice]));
@@ -365,7 +367,9 @@ function VotePage() {
           {confirmation.isError && <Button variant="outline" className="mt-3" disabled={confirmation.isFetching} onClick={() => void confirmation.refetch()}>重试加载确认单</Button>}
         </div>
         <div className="no-print mb-6 flex flex-wrap items-center gap-x-6 gap-y-3 border p-4 text-[12px] tracking-[0.1em]" data-testid="signature-status">
-          {signedAt ? (
+          {!signatureOn ? (
+            <span className="text-muted-foreground">请联系会务组打印确认单后手写签字。</span>
+          ) : signedAt ? (
             <span className="inline-flex items-center gap-2 text-vote-recommend"><PenLine className="size-4" />已于 {new Date(signedAt).toLocaleString("zh-CN")} 使用本人手写签名签署，不可撤销。</span>
           ) : boundSignature ? (
             <>

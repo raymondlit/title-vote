@@ -204,6 +204,13 @@
       "when": 1797994711831,
       "tag": "0028_ballot_self_sign",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797996709281,
+      "tag": "0029_school_signature_switch",
+      "breakpoints": true
     }
   ]
 }

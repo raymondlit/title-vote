@@ -20,6 +20,14 @@ export function signatureProblem(data: string | null | undefined): string | null
   return null;
 }
 
+/**
+ * 学校总开关「启用评委手写签名自动带入」。关闭后评委端不出现签署，
+ * 各类单据的签字处一律留空，供打印后手签。数据库触发器同样把关。
+ */
+export function signatureEnabled(school: { enable_judge_signature?: boolean | null } | null | undefined): boolean {
+  return school?.enable_judge_signature !== false;
+}
+
 export type SignatureStatus = { judge_id: string; updated_at: string };
 export type JudgeSignature = SignatureStatus & { signature_data: string };
 

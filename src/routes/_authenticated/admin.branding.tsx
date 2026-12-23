@@ -117,6 +117,7 @@ function BrandingPage() {
   const [displayMode, setDisplayMode] = useState("light");
   const [layoutDensity, setLayoutDensity] = useState("standard");
   const [floatingStatus, setFloatingStatus] = useState(false);
+  const [judgeSignature, setJudgeSignature] = useState(true);
   const [saving, setSaving] = useState(false);
   const [origin, setOrigin] = useState("");
   useEffect(() => setOrigin(window.location.origin), []);
@@ -133,6 +134,7 @@ function BrandingPage() {
     setDisplayMode(school.display_mode);
     setLayoutDensity(school.layout_density);
     setFloatingStatus(!!school.enable_floating_vote_status);
+    setJudgeSignature(school.enable_judge_signature !== false);
   }, [school]);
 
   async function uploadLogo(file: File) {
@@ -164,6 +166,7 @@ function BrandingPage() {
         display_mode: displayMode,
         layout_density: layoutDensity,
         enable_floating_vote_status: floatingStatus,
+        enable_judge_signature: judgeSignature,
       })
       .eq("id", school.id);
     setSaving(false);
@@ -245,6 +248,15 @@ function BrandingPage() {
                   评委端跟随鼠标显示投票情况
                   <span className="mt-1 block text-[11px] leading-relaxed text-muted-foreground">
                     开启后，电脑端名单超过 20 人时，鼠标旁会显示名额与进度小窗；默认关闭，避免遮挡名单与表决按钮。页面顶部的进度栏始终显示。
+                  </span>
+                </span>
+              </label>
+              <label className="mt-7 flex items-start gap-3 text-[12px] tracking-[0.1em]">
+                <input type="checkbox" className="mt-1" checked={judgeSignature} onChange={(e) => setJudgeSignature(e.target.checked)} />
+                <span>
+                  启用评委手写签名自动带入
+                  <span className="mt-1 block text-[11px] leading-relaxed text-muted-foreground">
+                    开启后，已绑定签名的评委可一键签署，签名自动带入确认单、打印、PDF、Word 和归档。关闭后评委端不再出现签署，所有签字处留空，供打印后手写签字；已绑定的签名会保留，重新开启即可继续使用。
                   </span>
                 </span>
               </label>

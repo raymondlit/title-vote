@@ -18,7 +18,7 @@ import {
 import { archiveInputFromSnapshot } from "@/lib/meetingArchiveDocuments";
 import { downloadBlob } from "@/lib/download";
 import { wordDocumentBlob } from "@/lib/wordDocument";
-import { fetchBallotSignatures } from "@/lib/judgeSignature";
+import { fetchBallotSignatures, signatureEnabled } from "@/lib/judgeSignature";
 import { isSignatureImage, signatureImgHtml } from "@/lib/signatureSlots";
 import {
   DOCUMENT_SECURITY_CSS,
@@ -394,10 +394,13 @@ function ResultsPage() {
   });
 
   // 已签署选票上的签名图片：只在提交或签署情况变化时重新读取。
+  const signatureOn = signatureEnabled(school);
   const signatureOptions = {
-    queryKey: ["result-signatures", sessionId, submittedIdsLive ?? ""],
+    queryKey: ["result-signatures", sessionId, submittedIdsLive ?? "", signatureOn],
     queryFn: async () => {
       if (!result) throw new Error("计票结果尚未加载");
+      // 学校关闭手写签名自动带入：页面、打印、PDF、Word 和新归档的签字处一律留空。
+      if (!signatureOn) return [];
       return fetchBallotSignatures(result.submittedJudges.map((j) => j.ballotId));
     },
   };
@@ -411,7 +414,7 @@ function ResultsPage() {
   }, [ballotSignatures.data, result?.submittedJudges]);
 
   const detailOptions = {
-    queryKey: ["result-details", sessionId, submittedIdsLive ?? ""],
+    queryKey: ["result-details", sessionId, submittedIdsLive ?? "", signatureOn],
     queryFn: async (): Promise<JudgeSheetData[]> => {
       if (!result) throw new Error("计票结果尚未加载");
       const signed = new Map((await queryClient.fetchQuery(signatureOptions)).map((s) => [s.id, s]));
