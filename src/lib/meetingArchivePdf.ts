@@ -1,6 +1,6 @@
-import { paginateJudgeSheet, type JudgeSheetData } from "@/components/JudgeBallotSheet";
+import { paginateJudgeSheet, sheetSignature, type JudgeSheetData } from "@/components/JudgeBallotSheet";
 import { applyResultSheetTokens } from "@/components/ResultSheet";
-import { signatureSlotCount, signatureSlotRows } from "@/lib/signatureSlots";
+import { isSignatureImage, signatureSlotCount, signatureSlotFill, signatureSlotRows, signersFromSheets } from "@/lib/signatureSlots";
 import { applyDocumentSecurityTokens } from "@/lib/documentSecurity";
 import type { MeetingArchiveInput } from "@/lib/meetingArchive";
 
@@ -98,6 +98,35 @@ function makeCanvas(orientation: Orientation, input: MeetingArchiveInput) {
   ctx.textBaseline = "alphabetic";
   drawWatermark(ctx, orientation, input);
   return { canvas, ctx, w, h };
+}
+
+type SignatureImages = Map<string, HTMLImageElement>;
+
+/** 画进 PDF 前先把签名图片解码好；解不开的图片留空，由纸质手签补上。 */
+async function loadSignatureImages(sheets: JudgeSheetData[]): Promise<SignatureImages> {
+  const images: SignatureImages = new Map();
+  for (const sheet of sheets) {
+    const source = sheet.signature;
+    if (!sheet.signedAt || !isSignatureImage(source) || images.has(source)) continue;
+    const image = new Image();
+    image.src = source;
+    try {
+      await image.decode();
+      images.set(source, image);
+    } catch {
+      // Undecodable image: leave the line blank rather than fail the whole archive.
+    }
+  }
+  return images;
+}
+
+/** 等比缩放，水平居中，底边贴在签字线上。 */
+function drawSignature(ctx: Context, image: HTMLImageElement | undefined, x: number, bottom: number, maxWidth: number, maxHeight: number) {
+  if (!image || !image.naturalWidth || !image.naturalHeight) return;
+  const scale = Math.min(maxWidth / image.naturalWidth, maxHeight / image.naturalHeight);
+  const width = image.naturalWidth * scale;
+  const height = image.naturalHeight * scale;
+  ctx.drawImage(image, x + (maxWidth - width) / 2, bottom - height, width, height);
 }
 
 function drawSeal(ctx: Context, input: MeetingArchiveInput, right: number, top: number) {
@@ -326,7 +355,9 @@ function resultRows(input: MeetingArchiveInput) {
   }));
 }
 
-function writeResultSignatures(writer: PdfWriter, input: MeetingArchiveInput) {
+function writeResultSignatures(writer: PdfWriter, input: MeetingArchiveInput, images: SignatureImages) {
+  const signers = signersFromSheets(input.sheets);
+  const signerBlockId = input.config.signatures.find((signature) => signature.slots)?.id;
   const orientation = input.config.orientation;
   const { w, h } = A4[orientation];
   const right = w - MARGIN;
@@ -349,7 +380,11 @@ function writeResultSignatures(writer: PdfWriter, input: MeetingArchiveInput) {
       page.ctx.textAlign = "left";
       page.ctx.fillText(`${signature.label}：`, MARGIN, y);
       y += 8;
-      const rows = signatureSlotRows(signatureSlotCount(input.submitted, input.judgeCount, signature.slotOffset ?? 0));
+      const fill = signatureSlotFill(
+        signatureSlotCount(input.submitted, input.judgeCount, signature.slotOffset ?? 0),
+        signature.id === signerBlockId ? signers : [],
+      );
+      const rows = signatureSlotRows(fill.length);
       for (const row of rows) {
         if (y + 11 > h - MARGIN - 12) {
           newPage();
@@ -361,9 +396,11 @@ function writeResultSignatures(writer: PdfWriter, input: MeetingArchiveInput) {
         }
         const gap = 5;
         const slotWidth = (right - MARGIN - gap * 4) / 5;
-        row.forEach((_, index) => {
+        row.forEach((slot, index) => {
           const x = MARGIN + index * (slotWidth + gap);
           line(page.ctx, x, y + 4, x + slotWidth, y + 4, "#555");
+          const signer = fill[slot];
+          if (signer) drawSignature(page.ctx, images.get(signer.signature), x, y + 4, slotWidth, 9);
         });
         y += 11;
       }
@@ -431,7 +468,7 @@ export async function buildResultConfirmationPdf(input: MeetingArchiveInput) {
     orientation: input.config.orientation,
     deferSignature: true,
   });
-  writeResultSignatures(writer, input);
+  writeResultSignatures(writer, input, await loadSignatureImages(input.sheets));
   return writer.output();
 }
 
@@ -482,7 +519,9 @@ export async function buildJudgeBallotsPdf(input: MeetingArchiveInput) {
     });
     return writer.output();
   }
+  const images = await loadSignatureImages(input.sheets);
   for (const sheet of input.sheets) {
+    const signed = sheetSignature(sheet);
     const pages = paginateJudgeSheet(sheet, input.config.judgeSheet);
     for (let pageIndex = 0; pageIndex < pages.length; pageIndex += 1) {
       const page = pages[pageIndex];
@@ -522,6 +561,10 @@ export async function buildJudgeBallotsPdf(input: MeetingArchiveInput) {
         line(ctx, MARGIN + 31, signatureY + 1, MARGIN + 83, signatureY + 1, "#555");
         ctx.fillText("日期：", w - MARGIN - 55, signatureY);
         line(ctx, w - MARGIN - 42, signatureY + 1, w - MARGIN, signatureY + 1, "#555");
+        if (signed) {
+          drawSignature(ctx, images.get(signed.image), MARGIN + 31, signatureY + 1, 52, 11);
+          ctx.fillText(signed.date, w - MARGIN - 40, signatureY);
+        }
       }
       if (last && input.config.showSeal && contentEnd + 43 < signatureY) {
         drawSeal(ctx, input, w - MARGIN, contentEnd + 13);

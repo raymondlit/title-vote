@@ -2,6 +2,7 @@ import type { JudgeSheetData } from "@/components/JudgeBallotSheet";
 import type { ResultSheetConfig, ResultSheetRow } from "@/components/ResultSheet";
 import { remainingAfterRound, roundChain, type RoundFields } from "@/lib/rounds";
 import { DEFAULT_VOTE_LABELS, type VoteLabels } from "@/lib/voteLabels";
+import { isSignatureImage } from "@/lib/signatureSlots";
 
 export type ArchiveSummaryRow = {
   rank: number;
@@ -35,6 +36,9 @@ export type ArchiveSnapshot = {
     judgeName: string;
     judgeUnit: string | null;
     submittedAt: string | null;
+    /** 归档时已在线签署的评委：签署时间与签名图片随归档一并保存。 */
+    signedAt?: string | null;
+    signature?: string | null;
     rows: { id?: string; name: string; unit?: string | null; title?: string | null; choice: string | null }[];
   }[];
   /** 完整结果行与轮次记录让归档脱离原场次后仍可准确导出。 */
@@ -154,6 +158,9 @@ export function sheetsFromArchive(snapshot: ArchiveSnapshot): JudgeSheetData[] {
     judgeName: sheet.judgeName,
     judgeUnit: sheet.judgeUnit,
     submittedAt: sheet.submittedAt,
+    ...(typeof sheet.signedAt === "string" && sheet.signedAt && isSignatureImage(sheet.signature)
+      ? { signedAt: sheet.signedAt, signature: sheet.signature }
+      : {}),
     rows: sheet.rows.map((row, rowIndex) => ({
       id: row.id ?? `archive-row-${judgeIndex + 1}-${rowIndex + 1}`,
       name: row.name,

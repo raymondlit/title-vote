@@ -13,6 +13,7 @@ import {
   type RoundArchiveEntry,
 } from "@/lib/meetingArchive";
 import { escapeHtml, printDocumentHtml } from "@/lib/print";
+import { signersFromSheets } from "@/lib/signatureSlots";
 
 export const ARCHIVE_FILES = {
   summary: "01-评审结果汇总排名表",
@@ -83,9 +84,7 @@ export function roundsDocumentHtml(input: MeetingArchiveInput) {
   });
 }
 
-export function wordDocumentBlob(html: string) {
-  return new Blob(["\ufeff", html], { type: "application/msword;charset=utf-8" });
-}
+export { wordDocumentBlob } from "@/lib/wordDocument";
 
 export function meetingArchiveManifest(input: MeetingArchiveInput, filenames: string[]) {
   const legacyRoundNote = input.rounds.length === 0
@@ -104,6 +103,7 @@ export function meetingArchiveManifest(input: MeetingArchiveInput, filenames: st
     `实际提交：${input.submitted} 人`,
     `结果排名：${input.summary.length} 人`,
     `个人表决单：${input.sheets.length} 份`,
+    `评委在线签署：${signersFromSheets(input.sheets).length} 人（其余评委请在纸质材料上手签）`,
     `轮次记录：${input.rounds.length} 轮`,
     `内部归档水印：${input.config.showWatermark ? input.config.watermarkText : "未启用"}`,
     `盖章预留位：${input.config.showSeal ? input.config.sealLabel : "未启用"}`,
@@ -146,6 +146,7 @@ export function resultConfirmationWordHtml(input: MeetingArchiveInput) {
     judgeCount: input.judgeCount,
     submitted: input.submitted,
     rows: input.resultRows,
+    signers: signersFromSheets(input.sheets),
   });
 }
 

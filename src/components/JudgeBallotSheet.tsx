@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { isSignatureImage, signatureImgHtml } from "@/lib/signatureSlots";
 import { DEFAULT_VOTE_LABELS, type VoteLabels } from "@/lib/voteLabels";
 import { DocumentWatermark, SealPlaceholder } from "@/components/DocumentSecurity";
 import {
@@ -26,6 +27,9 @@ export type JudgeSheetData = {
   judgeUnit: string | null;
   submittedAt: string | null;
   rows: JudgeSheetRow[];
+  /** 评委本人在线签署的时间，以及当时固定在选票上的签名图片。 */
+  signedAt?: string | null;
+  signature?: string | null;
 };
 
 export type JudgeSheetPrintConfig = {
@@ -120,6 +124,16 @@ export function formatTime(value: string | null) {
   return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
+export function formatDate(value: string) {
+  const d = new Date(value);
+  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
+}
+
+/** 只有本人已签署且图片合格时才显示签名，否则保留空白签字线。 */
+export function sheetSignature(data: Pick<JudgeSheetData, "signedAt" | "signature">) {
+  return data.signedAt && isSignatureImage(data.signature) ? { image: data.signature, date: formatDate(data.signedAt) } : null;
+}
+
 function judgeSheetTokens(
   text: string,
   schoolName: string,
@@ -172,6 +186,7 @@ export function JudgeBallotSheet({
     },
     { recommend: 0, not_recommend: 0, abstain: 0 },
   );
+  const signed = sheetSignature(data);
 
   return (
     <article className="relative overflow-hidden border bg-card p-6 text-[12px] sm:p-8">
@@ -214,9 +229,11 @@ export function JudgeBallotSheet({
 
       <div className="mt-10 flex items-end gap-2 tracking-[0.12em]">
         <span className="shrink-0">评委本人签字：</span>
-        <span className="h-6 min-w-0 flex-1 border-b border-foreground/60" />
+        <span className="flex h-6 min-w-0 flex-1 items-end justify-center border-b border-foreground/60">
+          {signed ? <img src={signed.image} alt={`${data.judgeName}的手写签名`} className="max-h-11 max-w-full bg-white object-contain" /> : null}
+        </span>
         <span className="ml-4 shrink-0">日期：</span>
-        <span className="h-6 w-28 shrink-0 border-b border-foreground/60" />
+        <span className="flex h-6 w-28 shrink-0 items-end justify-center whitespace-nowrap border-b border-foreground/60">{signed?.date}</span>
       </div>
       <div className="relative mt-6"><SealPlaceholder config={security} /></div>
     </article>
@@ -256,6 +273,7 @@ export function JudgeBallotSheetPreview({
       : config.signatureAlign === "right"
         ? "justify-end"
         : "justify-start";
+  const signed = sheetSignature(data);
 
   return (
     <div>
@@ -318,8 +336,11 @@ export function JudgeBallotSheetPreview({
             style={{ bottom: `${config.signatureBottom + 7}%` }}
           >
             <div className="flex items-end gap-1 whitespace-nowrap" style={{ width: `${config.signatureWidth}%` }}>
-              <span>评委本人签字：</span><span className="h-4 min-w-0 flex-1 border-b" />
-              <span>日期：</span><span className="h-4 w-16 border-b" />
+              <span>评委本人签字：</span>
+              <span className="flex h-4 min-w-0 flex-1 items-end justify-center border-b">
+                {signed ? <img src={signed.image} alt={`${data.judgeName}的手写签名`} className="max-h-7 max-w-full bg-white object-contain" /> : null}
+              </span>
+              <span>日期：</span><span className="flex h-4 w-16 items-end justify-center border-b text-[8px]">{signed?.date}</span>
             </div>
           </div>
         ) : null}
@@ -382,7 +403,10 @@ export function judgeBallotSheetHtml(
       const table = (rows: JudgeSheetRow[], offset: number, showHeader: boolean) =>
         `<table>${showHeader ? "<thead><tr><th>序号</th><th>姓名</th><th>单位</th><th>现职称</th><th>本人表决</th></tr></thead>" : ""}<tbody>${renderRows(rows, offset)}</tbody></table>`;
       const summary = `<p class="meta totals">${esc(totalsText(counts, labels))}</p>`;
-      const signature = `<div class="sign">评委本人签字：<span class="line"></span> 日期：<span class="line short"></span></div>`;
+      const signed = sheetSignature(data);
+      const signature = signed
+        ? `<div class="sign">评委本人签字：<span class="line signed">${signatureImgHtml(signed.image, data.judgeName, 150, 36)}</span> 日期：<span class="line short signed">${esc(signed.date)}</span></div>`
+        : `<div class="sign">评委本人签字：<span class="line"></span> 日期：<span class="line short"></span></div>`;
       const pages = paginateJudgeSheet(data, config);
       return pages
         .map(
@@ -399,5 +423,5 @@ export function judgeBallotSheetHtml(
     .join("");
 
   const align = config.signatureAlign === "center" ? "center" : config.signatureAlign === "right" ? "flex-end" : "flex-start";
-  return `<html><head><meta charset="utf-8"><title>评委投票情况确认单</title><style>${DOCUMENT_SECURITY_CSS}@page{size:A4 portrait;margin:14mm}body{margin:0;font-family:SimSun,serif;font-size:12px;color:#30302d}h2,h3{text-align:center;font-weight:normal;letter-spacing:2px;margin:4px 0}.meta{text-align:center;color:#666}.custom-header{text-align:center;border-bottom:1px solid #aaa;padding-bottom:7px;margin-bottom:10px;color:#666;white-space:pre-wrap}table{border-collapse:collapse;width:100%;margin-top:16px}thead{display:table-header-group}th,td{border:1px solid #888;padding:6px;text-align:left}th{font-weight:normal}.sheet{page-break-after:always}.sheet:last-child{page-break-after:auto}.sign{position:absolute;left:0;right:0;bottom:${config.signatureBottom}mm;display:flex;justify-content:${align};align-items:flex-end;gap:8px;white-space:nowrap;width:${config.signatureWidth}%;${config.signatureAlign === "center" ? "margin-left:auto;margin-right:auto" : config.signatureAlign === "right" ? "margin-left:auto" : ""}}.line{display:inline-block;border-bottom:1px solid #555;flex:1;height:16px}.line.short{width:80px;flex:none}.signed-page{position:relative;box-sizing:border-box;height:269mm;overflow:hidden}.signed-page .document-watermark{position:absolute;inset:0}.signed-page .totals{margin-bottom:0}.signed-page footer{position:absolute;bottom:0;left:0;right:0;display:flex;justify-content:space-between;gap:16px;border-top:1px solid #aaa;padding-top:7px;color:#666;font-size:10px}.signed-page footer span:last-child{margin-left:auto;white-space:nowrap}</style></head><body>${body}</body></html>`;
+  return `<html><head><meta charset="utf-8"><title>评委投票情况确认单</title><style>${DOCUMENT_SECURITY_CSS}@page{size:A4 portrait;margin:14mm}body{margin:0;font-family:SimSun,serif;font-size:12px;color:#30302d}h2,h3{text-align:center;font-weight:normal;letter-spacing:2px;margin:4px 0}.meta{text-align:center;color:#666}.custom-header{text-align:center;border-bottom:1px solid #aaa;padding-bottom:7px;margin-bottom:10px;color:#666;white-space:pre-wrap}table{border-collapse:collapse;width:100%;margin-top:16px}thead{display:table-header-group}th,td{border:1px solid #888;padding:6px;text-align:left}th{font-weight:normal}.sheet{page-break-after:always}.sheet:last-child{page-break-after:auto}.sign{position:absolute;left:0;right:0;bottom:${config.signatureBottom}mm;display:flex;justify-content:${align};align-items:flex-end;gap:8px;white-space:nowrap;width:${config.signatureWidth}%;${config.signatureAlign === "center" ? "margin-left:auto;margin-right:auto" : config.signatureAlign === "right" ? "margin-left:auto" : ""}}.line{display:inline-block;border-bottom:1px solid #555;flex:1;height:16px}.line.short{width:80px;flex:none}.line.signed{height:auto;min-height:16px;text-align:center}.line.short.signed{width:auto;min-width:80px;padding:0 4px}.signed-page{position:relative;box-sizing:border-box;height:269mm;overflow:hidden}.signed-page .document-watermark{position:absolute;inset:0}.signed-page .totals{margin-bottom:0}.signed-page footer{position:absolute;bottom:0;left:0;right:0;display:flex;justify-content:space-between;gap:16px;border-top:1px solid #aaa;padding-top:7px;color:#666;font-size:10px}.signed-page footer span:last-child{margin-left:auto;white-space:nowrap}</style></head><body>${body}</body></html>`;
 }

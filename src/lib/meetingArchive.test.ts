@@ -128,6 +128,22 @@ describe("历史归档兼容与清单", () => {
     }]);
   });
 
+  it("归档保留本人已签署评委的签名与签署时间，未签署或图片不合格的留空", () => {
+    const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    const sheet = { judgeUnit: null, submittedAt: "2026-12-10T00:00:00Z", rows: [] };
+    const restored = sheetsFromArchive({
+      ...baseSnapshot,
+      sheets: [
+        { ...sheet, judgeName: "已签", signedAt: "2026-12-10T00:05:00Z", signature: png },
+        { ...sheet, judgeName: "未签", signedAt: null, signature: png },
+        { ...sheet, judgeName: "坏图", signedAt: "2026-12-10T00:05:00Z", signature: "<script>" },
+      ],
+    });
+    expect(restored[0]).toMatchObject({ signedAt: "2026-12-10T00:05:00Z", signature: png });
+    expect(restored[1]).not.toHaveProperty("signature");
+    expect(restored[2]).not.toHaveProperty("signature");
+  });
+
   it("旧归档在姓名唯一时从个人表决单核算三个选项", () => {
     const rows = resultRowsFromLegacySnapshot(baseSnapshot);
     expect(rows).toHaveLength(1);

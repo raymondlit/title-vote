@@ -90,3 +90,22 @@ export async function signOwnBallot(ballotId: string): Promise<BallotSignature> 
   if (current.data?.signed_at) return { signed_at: current.data.signed_at, signature_data: current.data.signature_data };
   throw new Error("本场投票已归档，无法在线签署，请在纸质确认单上签字");
 }
+
+export type BallotSignatureRow = { id: string; signed_at: string; signature_data: string };
+
+/** 读取已签署选票上固定的签名；分批读取，避免单次响应过大。只返回已签署的选票。 */
+export async function fetchBallotSignatures(ballotIds: string[]): Promise<BallotSignatureRow[]> {
+  const out: BallotSignatureRow[] = [];
+  for (let i = 0; i < ballotIds.length; i += 20) {
+    const { data, error } = await supabase
+      .from("ballots")
+      .select("id, signed_at, signature_data")
+      .in("id", ballotIds.slice(i, i + 20))
+      .not("signed_at", "is", null);
+    if (error) throw error;
+    for (const row of data ?? []) {
+      if (row.signed_at && row.signature_data) out.push({ id: row.id, signed_at: row.signed_at, signature_data: row.signature_data });
+    }
+  }
+  return out;
+}

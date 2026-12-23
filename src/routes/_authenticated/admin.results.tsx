@@ -17,6 +17,9 @@ import {
 } from "@/lib/meetingArchive";
 import { archiveInputFromSnapshot } from "@/lib/meetingArchiveDocuments";
 import { downloadBlob } from "@/lib/download";
+import { wordDocumentBlob } from "@/lib/wordDocument";
+import { fetchBallotSignatures } from "@/lib/judgeSignature";
+import { isSignatureImage, signatureImgHtml } from "@/lib/signatureSlots";
 import {
   DOCUMENT_SECURITY_CSS,
   documentWatermarkHtml,
@@ -67,6 +70,7 @@ import { voteLabels } from "@/lib/voteLabels";
 import {
   JudgeBallotSheet,
   JudgeBallotSheetPreview,
+  formatDate,
   judgeBallotSheetHtml,
   type JudgeSheetData,
   type JudgeSheetRow,
@@ -239,10 +243,11 @@ function ResultsPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("ballots")
-        .select("judge_id")
+        .select("judge_id, signed_at")
         .eq("session_id", sessionId);
       if (error) throw error;
-      return (data ?? []).map((b) => b.judge_id).sort().join(",");
+      // 评委事后签署也会改变这个标记，从而刷新确认单上的签名；只读时间，不读图片。
+      return (data ?? []).map((b) => `${b.judge_id}${b.signed_at ? "*" : ""}`).sort().join(",");
     },
   });
 
@@ -388,10 +393,28 @@ function ResultsPage() {
     },
   });
 
+  // 已签署选票上的签名图片：只在提交或签署情况变化时重新读取。
+  const signatureOptions = {
+    queryKey: ["result-signatures", sessionId, submittedIdsLive ?? ""],
+    queryFn: async () => {
+      if (!result) throw new Error("计票结果尚未加载");
+      return fetchBallotSignatures(result.submittedJudges.map((j) => j.ballotId));
+    },
+  };
+  const ballotSignatures = useQuery({ ...signatureOptions, enabled: !!result });
+  const signers = useMemo(() => {
+    const byBallot = new Map((ballotSignatures.data ?? []).map((s) => [s.id, s.signature_data]));
+    return (result?.submittedJudges ?? []).flatMap((j) => {
+      const signature = byBallot.get(j.ballotId);
+      return signature ? [{ name: j.judgeName, signature }] : [];
+    });
+  }, [ballotSignatures.data, result?.submittedJudges]);
+
   const detailOptions = {
     queryKey: ["result-details", sessionId, submittedIdsLive ?? ""],
     queryFn: async (): Promise<JudgeSheetData[]> => {
       if (!result) throw new Error("计票结果尚未加载");
+      const signed = new Map((await queryClient.fetchQuery(signatureOptions)).map((s) => [s.id, s]));
       const items = await fetchAllBallotItems(supabase, result.submittedJudges.map(j => j.ballotId));
       const choices = new Map<string, Map<string, JudgeSheetRow["choice"]>>();
       for (const item of items) {
@@ -401,6 +424,7 @@ function ResultsPage() {
       }
       return result.submittedJudges.map(j => ({
         judgeId: j.judgeId, judgeName: j.judgeName, judgeUnit: j.judgeUnit, submittedAt: j.submittedAt,
+        ...(signed.has(j.ballotId) ? { signedAt: signed.get(j.ballotId)?.signed_at ?? null, signature: signed.get(j.ballotId)?.signature_data ?? null } : {}),
         rows: result.candidateOrder.map(c => ({ ...c, choice: choices.get(j.ballotId)?.get(c.id) ?? null })),
       }));
     },
@@ -495,8 +519,9 @@ function ResultsPage() {
       judgeCount: result.judgeCount,
       submitted: result.submitted,
       rows: result.rows,
+      signers,
     });
-    downloadBlob(new Blob(["\ufeff", html], { type: "application/msword;charset=utf-8" }), `${current.title}-确认单.doc`);
+    downloadBlob(wordDocumentBlob(html), `${current.title}-确认单.doc`);
   }
 
   function printJudgeSheets(sheets: JudgeSheetData[]) {
@@ -579,6 +604,7 @@ function ResultsPage() {
         judgeName: s.judgeName,
         judgeUnit: s.judgeUnit ?? null,
         submittedAt: s.submittedAt,
+        ...(s.signedAt && s.signature ? { signedAt: s.signedAt, signature: s.signature } : {}),
         rows: s.rows.map((r) => ({ id: r.id, name: r.name, unit: r.unit, title: r.title, choice: r.choice })),
       })),
     };
@@ -628,7 +654,7 @@ function ResultsPage() {
 <p class="sub">${escapeHtml(s.judgeUnit ?? "")} · 提交时间 ${escapeHtml(s.submittedAt ? new Date(s.submittedAt).toLocaleString("zh-CN") : "—")}</p>
 <table><thead><tr><th style="width:64px">序号</th><th>姓名</th><th>表决</th></tr></thead><tbody>${s.rows
           .map((r, i) => `<tr><td>${i + 1}</td><td>${escapeHtml(r.name)}</td><td>${escapeHtml(label(r.choice))}</td></tr>`)
-          .join("")}</tbody></table><p class="foot">评委签字：________________ &nbsp;&nbsp; 日期：____________</p></div>`,
+          .join("")}</tbody></table><p class="foot">评委签字：${(s.signedAt && signatureImgHtml(s.signature, s.judgeName, 150, 36)) || "________________"} &nbsp;&nbsp; 日期：${s.signedAt && isSignatureImage(s.signature) ? escapeHtml(formatDate(s.signedAt)) : "____________"}</p></div>`,
       )
       .join("");
     const body = `${documentWatermarkHtml(archiveConfig, { school: snap.schoolName, session: title })}<div class="document-content"><h1>${escapeHtml(snap.schoolName)}</h1>
@@ -924,6 +950,7 @@ function ResultsPage() {
             judgeCount={result.judgeCount}
             submitted={result.submitted}
             rows={result.rows}
+            signers={signers}
           />
 
           <div className="no-print mt-8 border-t pt-6">
