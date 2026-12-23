@@ -129,3 +129,14 @@ describe("confirmed offline ballot delivery", () => {
     } finally { vi.useRealTimers(); }
   });
 });
+describe("returned ballot revision", () => {
+  it("keeps the revision and choices immutable through offline reload and delivery", async () => {
+    const store = storage();
+    const input = { ...structuredClone(payload), revision: 2 };
+    new BallotQueue("judge-1", store, () => {}).enqueue(input, "修正重投");
+    input.revision = 3;
+    const send = vi.fn(accepted);
+    await new BallotQueue("judge-1", store, () => {}).flush(true, async () => "judge-1", send, () => {});
+    expect(send).toHaveBeenCalledWith({ ...payload, revision: 2 });
+  });
+});

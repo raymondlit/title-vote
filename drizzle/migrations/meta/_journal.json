@@ -211,6 +211,41 @@
       "when": 1797996709281,
       "tag": "0029_school_signature_switch",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1797997405756,
+      "tag": "0030_ballot_return_revote",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797997495390,
+      "tag": "0031_ballot_return_lock_order",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797997791155,
+      "tag": "0032_ballot_return_own_read",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797997884593,
+      "tag": "0033_ballot_return_compatible_locks",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797997922924,
+      "tag": "0034_ballot_return_membership_policies",
+      "breakpoints": true
     }
   ]
 }

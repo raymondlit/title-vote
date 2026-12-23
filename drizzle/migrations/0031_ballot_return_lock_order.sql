@@ -1,0 +1,1 @@
+DO $migration$ DECLARE def text; BEGIN SELECT pg_get_functiondef('public.submit_ballot(uuid,jsonb,boolean,integer)'::regprocedure) INTO def; def := replace(def, 'PERFORM pg_advisory_xact_lock', 'PERFORM 1 FROM public.vote_sessions WHERE id=_session_id FOR SHARE;' || E'\n  PERFORM pg_advisory_xact_lock'); EXECUTE def; END $migration$;

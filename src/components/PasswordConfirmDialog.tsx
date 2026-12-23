@@ -25,6 +25,7 @@ export function PasswordConfirmDialog({
   archiveHint,
   archiveAction,
   confirmLabel = "核验密码并删除",
+  passwordLabel = "请输入您的管理员登录密码以确认删除",
   onConfirm,
 }: {
   open: boolean;
@@ -37,6 +38,7 @@ export function PasswordConfirmDialog({
   /** 可选：直接改为归档 */
   archiveAction?: { label: string; onClick: () => void } | undefined;
   confirmLabel?: string;
+  passwordLabel?: string;
   /** 核验失败时抛出错误，错误信息显示在密码框下方 */
   onConfirm: (password: string) => Promise<void>;
 }) {
@@ -107,7 +109,7 @@ export function PasswordConfirmDialog({
           className="space-y-2"
         >
           <Label htmlFor="pwd-confirm" className="text-[11px] tracking-[0.2em] text-muted-foreground">
-            请输入您的管理员登录密码以确认删除
+            {passwordLabel}
           </Label>
           <div className="relative">
             <Input

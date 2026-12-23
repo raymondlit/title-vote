@@ -667,3 +667,30 @@ export const clearOfflineGroupResults = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     return { ok: true as const, removed: count ?? 0 };
   });
+
+/** 退回选票：核验本人密码，再由数据库一次性留痕并撤销整批有效票。 */
+export const returnJudgeBallots = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({
+    sessionId: z.string().uuid(), ballotIds: z.array(z.string().uuid()).min(1).max(500),
+    reason: z.string().trim().min(1, "请填写退回原因").max(500), password: passwordField,
+  }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { data: vs, error: readError } = await context.supabase.from("vote_sessions").select("school_id").eq("id", data.sessionId).single();
+    if (readError || !vs) throw new Error("场次不存在或没有权限");
+    const schoolId = await resolveSchool(context, vs.school_id);
+    if (schoolId !== vs.school_id) throw new Error("没有权限退回选票");
+    const { data: role } = await context.supabase.from("user_roles").select("role").eq("user_id", context.userId).eq("role", "superadmin").maybeSingle();
+    if (!role) {
+      const { data: permission } = await context.supabase.from("admin_permissions").select("id").eq("user_id", context.userId).eq("permission", "results").maybeSingle();
+      if (!permission) throw new Error("没有投票结果管理权限");
+    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    await verifyOwnPassword(supabaseAdmin, context.userId, data.password);
+    const { data: count, error } = await supabaseAdmin.rpc("return_ballots", {
+      _school_id: schoolId, _session_id: data.sessionId, _ballot_ids: data.ballotIds,
+      _actor: context.userId, _reason: data.reason,
+    });
+    if (error) throw new Error(error.message);
+    return { count: count ?? 0 };
+  });

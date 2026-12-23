@@ -201,7 +201,7 @@ function SessionsPage() {
   async function setStatus(id: string, status: string) {
     const patch = {
       status,
-      ...(status === "open" ? { opened_at: new Date().toISOString() } : {}),
+      ...(status === "open" ? { opened_at: new Date().toISOString(), closed_at: null } : {}),
       ...(status === "closed" ? { closed_at: new Date().toISOString() } : {}),
     };
     const { error } = await supabase
@@ -501,6 +501,11 @@ function SessionsPage() {
                     <button onClick={() => setStatus(s.id, "open")} className="hover:underline">
                       开启投票
                     </button>
+                  ) : null}
+                  {!s.archived_at && s.status === "closed" ? (
+                    <button onClick={async () => {
+                      if (await confirm({ title: "重新开放投票", description: "已提交选票保持不变，尚未提交或被退回的评委可提交；重新生成的结果将以最新选票为准。", confirmLabel: "重新开放" })) await setStatus(s.id, "open");
+                    }} className="hover:underline">重新开放</button>
                   ) : null}
                   {!s.archived_at && s.status === "open" ? (
                     <button onClick={() => setStatus(s.id, "closed")} className="hover:underline">

@@ -1,6 +1,6 @@
 export type BallotChoice = { candidateId: string; choice: "recommend" | "not_recommend" | "abstain" };
 /** sign: 评委本人在确认提交时授权使用已绑定的手写签名；与选择一样确认后不可再改。 */
-export type BallotPayload = { sessionId: string; choices: BallotChoice[]; sign?: boolean };
+export type BallotPayload = { sessionId: string; choices: BallotChoice[]; sign?: boolean; revision?: number };
 export type DeliveryResult =
   | { status: "accepted"; ballotId: string; submittedAt: string; signedAt?: string | null }
   | { status: "retry" | "rejected"; message: string };
@@ -17,6 +17,7 @@ function isQueueEntry(value: unknown, userId: string): value is QueueEntry {
     typeof e.nextAttemptAt === "number" && Number.isFinite(e.nextAttemptAt) &&
     ["waiting", "sending", "rejected"].includes(e.state ?? "") &&
     (e.sign === undefined || typeof e.sign === "boolean") &&
+    (e.revision === undefined || (Number.isSafeInteger(e.revision) && e.revision >= 0)) &&
     Array.isArray(e.choices) && e.choices.every(c => c && typeof c.candidateId === "string" &&
       ["recommend", "not_recommend", "abstain"].includes(c.choice));
 }
@@ -84,7 +85,7 @@ export class BallotQueue {
       let result: DeliveryResult;
       try {
         result = await Promise.race([
-          send({ sessionId: entry.sessionId, choices: entry.choices, ...(entry.sign ? { sign: true } : {}) }),
+          send({ sessionId: entry.sessionId, choices: entry.choices, ...(entry.sign ? { sign: true } : {}), ...(entry.revision !== undefined ? { revision: entry.revision } : {}) }),
           new Promise<DeliveryResult>(resolve => { timer = setTimeout(() => resolve({ status: "retry", message: "网络响应超时，稍后自动核对重试" }), 20_000); }),
         ]);
       } catch {

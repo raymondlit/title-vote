@@ -12,6 +12,7 @@ import { pickVotingRule } from "@/lib/voteRules";
 import { effectiveRoundRule, fetchAllBallotItems } from "@/lib/rounds";
 import { voteLabels } from "@/lib/voteLabels";
 import { createDraftSaver, saveVoteDraft } from "@/lib/voteDraft";
+import { returnedChoices } from "@/lib/ballotReturn";
 import { ballotItemsKey, type BallotReceipt } from "@/lib/ballotReceipt";
 import { fetchSignatures, signatureEnabled, signOwnBallot } from "@/lib/judgeSignature";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -129,16 +130,18 @@ function VotePage() {
       if (!vs || !judge || vs.school_id !== judge.school_id || outOfScope)
         return { judge, vs: null, candidates: [], rule: null, ballot: null };
 
-      const [roster, rulesResult, ballotResult] = await Promise.all([
+      const [roster, rulesResult, ballotResult, returnedResult] = await Promise.all([
         loadJudgeCandidates(supabase, vs), supabase
         .from("voting_rules")
         .select("category_id, group_id, total_count, max_recommend, allow_abstain, require_all")
         .eq("school_id", vs.school_id), supabase
         .from("ballots").select("id, submitted_at, signed_at, signature_data")
         .eq("session_id", sessionId).eq("judge_id", judge.id).maybeSingle(),
+        supabase.from("ballot_returns").select("revision, choices, reason, returned_at").eq("session_id", sessionId).eq("judge_id", judge.id).order("revision", { ascending: false }).limit(1).maybeSingle(),
       ]);
       if (rulesResult.error) throw rulesResult.error;
       if (ballotResult.error) throw ballotResult.error;
+      if (returnedResult.error) throw returnedResult.error;
       const { candidates, groupNames } = roster;
       const rule = effectiveRoundRule(
         pickVotingRule(rulesResult.data, vs.category_id, vs.group_id),
@@ -152,6 +155,7 @@ function VotePage() {
         candidates,
         rule,
         ballot: ballotResult.data,
+        returned: returnedResult.data,
         groupNames,
       };
     },
@@ -159,6 +163,20 @@ function VotePage() {
 
   // 本人已绑定的手写签名（只有管理员能绑定）。读取失败时按“未绑定”处理，不影响投票。
   const judgeId = data?.judge?.id;
+  const returnState = useQuery({
+    queryKey: ["vote-return-state", sessionId, session?.userId, data?.ballot?.id],
+    enabled: !!judgeId && !!data?.ballot,
+    refetchInterval: () => document.visibilityState === "visible" ? 10000 : false,
+    queryFn: async () => {
+      if (!judgeId) throw new Error("评委身份未就绪");
+      const { data: ballot, error } = await supabase.from("ballots").select("id").eq("session_id", sessionId).eq("judge_id", judgeId).maybeSingle();
+      if (error) throw error;
+      return ballot?.id ?? null;
+    },
+  });
+  useEffect(() => {
+    if (data?.ballot && returnState.isSuccess && returnState.data !== data.ballot.id) void refetch();
+  }, [data?.ballot, returnState.isSuccess, returnState.data, refetch]);
   const signatureOn = signatureEnabled(school);
   const ownSignature = useQuery({
     queryKey: ["own-signature", judgeId, session?.userId],
@@ -206,7 +224,7 @@ function VotePage() {
   );
 
   // 草稿：未提交的选择自动保存在本机，离开页面后可恢复
-  const draftKey = session?.userId ? `vote-draft:${sessionId}:${session.userId}` : null;
+  const draftKey = session?.userId ? `vote-draft:${sessionId}:${session.userId}${data?.returned ? `:revision-${data.returned.revision}` : ""}` : null;
   const draftLoaded = useRef<string | null>(null);
   const [draftRestoredAt, setDraftRestoredAt] = useState<string | null>(null);
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
@@ -227,14 +245,14 @@ function VotePage() {
       setDraftRestoredAt(null);
       return;
     }
-    if (pending) {
+    if (pending && (pending.revision ?? 0) === (data?.returned?.revision ?? 0)) {
       draftLoaded.current = draftKey;
       setChoices(Object.fromEntries(pending.choices.map(c => [c.candidateId, c.choice])));
       return;
     }
     if (draftLoaded.current === draftKey) return;
     draftLoaded.current = draftKey;
-    setChoices({});
+    setChoices(data?.returned ? returnedChoices(data.returned.choices) : {});
     try {
       const raw = window.localStorage.getItem(draftKey);
       if (!raw) return;
@@ -247,7 +265,7 @@ function VotePage() {
     } catch {
       toast.error("无法读取本机草稿，请检查浏览器存储设置");
     }
-  }, [draftKey, alreadySubmitted, pending]);
+  }, [draftKey, alreadySubmitted, pending, data?.returned]);
 
   useEffect(() => {
     if (!draftKey || draftLoaded.current !== draftKey || alreadySubmitted || pending) return;
@@ -475,6 +493,7 @@ function VotePage() {
     try {
       delivery.enqueue({
           sessionId,
+          revision: data?.returned?.revision ?? 0,
           choices: Object.entries(choices).map(([candidateId, choice]) => ({
             candidateId,
             choice,
@@ -578,6 +597,8 @@ function VotePage() {
             : `本场参评 ${data.candidates.length} 人，请对每位评审对象逐一表态后方可提交。`)
         }
       />
+
+        {data.returned && <div role="status" className="mb-4 border border-border bg-muted p-4 text-sm">本场选票已被退回：{data.returned.reason}。已保留上次表决选项，请修改后重新核对提交；原签名不自动沿用，需重新授权。</div>}
 
       <div role="status" aria-live="polite" className="mb-4 flex flex-wrap items-center gap-3 text-[12px] tracking-[0.1em] text-muted-foreground">
         <span className={`inline-flex items-center gap-1.5 border px-2 py-0.5 ${delivery.online ? "border-border" : "border-destructive text-destructive"}`}>

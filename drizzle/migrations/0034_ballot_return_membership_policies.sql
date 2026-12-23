@@ -1,0 +1,3 @@
+ALTER POLICY returns_admin_read ON public.ballot_returns USING ((EXISTS (SELECT 1 FROM public.user_roles WHERE user_id=(SELECT auth.uid()) AND role='superadmin')) OR (school_id IN (SELECT school_id FROM public.profiles WHERE id=(SELECT auth.uid())) AND EXISTS(SELECT 1 FROM public.user_roles WHERE user_id=(SELECT auth.uid()) AND role='admin')));
+ALTER POLICY returns_own_read ON public.ballot_returns USING(judge_id IN (SELECT id FROM public.judges WHERE profile_id=(SELECT auth.uid())));
+REVOKE EXECUTE ON FUNCTION public.is_my_judge(uuid) FROM authenticated;

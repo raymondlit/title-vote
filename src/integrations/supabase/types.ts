@@ -92,6 +92,68 @@ export type Database = {
           },
         ]
       }
+      ballot_returns: {
+        Row: {
+          choices: NonNullable<Json>
+          id: string
+          judge_id: string
+          original_ballot: NonNullable<Json>
+          reason: string
+          returned_at: string
+          returned_by: string
+          revision: number
+          school_id: string
+          session_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          choices: NonNullable<Json>
+          id?: string
+          judge_id: string
+          original_ballot: NonNullable<Json>
+          reason: string
+          returned_at?: string
+          returned_by: string
+          revision: number
+          school_id: string
+          session_id: string
+        }
+        Update: {
+          choices?: NonNullable<Json>
+          id?: string
+          judge_id?: string
+          original_ballot?: NonNullable<Json>
+          reason?: string
+          returned_at?: string
+          returned_by?: string
+          revision?: number
+          school_id?: string
+          session_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ballot_returns_judge_id_fkey"
+            columns: ["judge_id"]
+            isOneToOne: false
+            referencedRelation: "judges"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ballot_returns_school_id_fkey"
+            columns: ["school_id"]
+            isOneToOne: false
+            referencedRelation: "schools"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ballot_returns_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "vote_sessions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       ballots: {
         Row: {
           created_at: string
@@ -952,12 +1014,32 @@ export type Database = {
       is_school_admin: { Args: { _school_id: string }; Returns: boolean }
       is_superadmin: { Args: Record<PropertyKey, never>; Returns: boolean }
       judge_school_id: { Args: { _judge_id: string }; Returns: string }
+      return_ballots: {
+        Args: {
+          _actor: string
+          _ballot_ids: string[]
+          _reason: string
+          _school_id: string
+          _session_id: string
+        }
+        Returns: number
+      }
       session_is_open: { Args: { _session_id: string }; Returns: boolean }
       session_school_id: { Args: { _session_id: string }; Returns: string }
-      submit_ballot: {
-        Args: { _choices: Json; _session_id: string; _sign?: boolean }
-        Returns: Json
-      }
+      submit_ballot:
+        | {
+            Args: { _choices: Json; _session_id: string; _sign?: boolean }
+            Returns: Json
+          }
+        | {
+            Args: {
+              _choices: Json
+              _revision: number
+              _session_id: string
+              _sign: boolean
+            }
+            Returns: Json
+          }
     }
     Enums: {
       admin_permission:

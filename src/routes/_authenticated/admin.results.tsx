@@ -2,12 +2,12 @@ import { categoriesQueryOptions, groupsQueryOptions, METADATA_CACHE } from "@/li
 import { createBatchedTask } from "@/lib/batchedTask";
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { Archive, Download, Eye, Printer, Settings2, Monitor } from "lucide-react";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { PasswordConfirmDialog } from "@/components/PasswordConfirmDialog";
 import { useServerFn } from "@tanstack/react-start";
-import { deleteVoteArchive } from "@/lib/admin.functions";
+import { deleteVoteArchive, returnJudgeBallots } from "@/lib/admin.functions";
 import { MeetingArchiveExport } from "@/components/MeetingArchiveExport";
 import {
   buildRoundArchive,
@@ -32,6 +32,7 @@ type ArchiveRow = {
   snapshot: unknown;
   created_at: string;
   school_id: string | null;
+  session_id: string | null;
   category_id: string | null;
   group_id: string | null;
 };
@@ -54,6 +55,8 @@ import { pickVotingRule } from "@/lib/voteRules";
 import { RoundPanel } from "@/components/RoundPanel";
 import { PageTitle, Panel } from "@/components/Shell";
 import { useSession, useSchool } from "@/lib/session";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import {
   DEFAULT_RESULT_SHEET_CONFIG,
@@ -113,6 +116,19 @@ function ResultsPage() {
   useEffect(() => { setShowSheets(false); setShowPrintLayout(false); }, [sessionId]);
   const { confirm, dialog: confirmDialog } = useConfirm();
   const deleteArchiveFn = useServerFn(deleteVoteArchive);
+  const returnFn = useServerFn(returnJudgeBallots);
+  const [selectedBallots, setSelectedBallots] = useState<string[]>([]);
+  const [returnTarget, setReturnTarget] = useState<{ id: string; name: string }[]>([]);
+  const [returnReason, setReturnReason] = useState("");
+  useEffect(() => { setSelectedBallots([]); setReturnTarget([]); setReturnReason(""); }, [sessionId]);
+  const returnMutation = useMutation({
+    mutationFn: returnFn,
+    onSuccess: async (returned) => {
+      toast.success(`已退回 ${returned.count} 位评委选票，等待修正后重新提交`);
+      setReturnTarget([]); setSelectedBallots([]); setReturnReason(""); setPreviewJudgeId("");
+      await Promise.all(["result-submitted", "result", "result-details", "result-signatures", "ballot-returns", "admin-stats"].map(key => queryClient.invalidateQueries({ queryKey: [key] })));
+    },
+  });
   const [archiveDelete, setArchiveDelete] = useState<{ id: string; title: string } | null>(null);
   const { data: archives } = useQuery({
     queryKey: ["vote-archives", schoolId ?? "all"],
@@ -120,7 +136,7 @@ function ResultsPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("vote_archives")
-        .select("id, title, snapshot, created_at, school_id, category_id, group_id")
+        .select("id, title, snapshot, created_at, school_id, session_id, category_id, group_id")
         .order("created_at", { ascending: false })
         .returns<ArchiveRow[]>();
       if (error) throw error;
@@ -235,6 +251,17 @@ function ResultsPage() {
 
   const current = (sessions ?? []).find((s) => s.id === sessionId) ?? null;
 
+  const returnAllowed = current?.status === "open" && !(sessions ?? []).some(s => s.parent_session_id === sessionId) && !(archives ?? []).some(a => a.session_id === sessionId);
+  const { data: returnedBallots } = useQuery({
+    queryKey: ["ballot-returns", sessionId], enabled: !!current,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("ballot_returns").select("id, judge_id, revision, reason, returned_at").eq("session_id", sessionId).order("returned_at", { ascending: false }).limit(100);
+      if (error) throw error;
+      return data ?? [];
+    },
+    refetchInterval: () => document.visibilityState === "visible" ? 10000 : false,
+  });
+
   // 轻量轮询：只查本场已提交评委，页面不可见时自动暂停
   const { data: submittedIdsLive } = useQuery({
     queryKey: ["result-submitted", sessionId],
@@ -243,11 +270,11 @@ function ResultsPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("ballots")
-        .select("judge_id, signed_at")
+        .select("id, judge_id, signed_at")
         .eq("session_id", sessionId);
       if (error) throw error;
       // 评委事后签署也会改变这个标记，从而刷新确认单上的签名；只读时间，不读图片。
-      return (data ?? []).map((b) => `${b.judge_id}${b.signed_at ? "*" : ""}`).sort().join(",");
+      return (data ?? []).map((b) => `${b.id}:${b.judge_id}${b.signed_at ? "*" : ""}`).sort().join(",");
     },
   });
 
@@ -828,13 +855,20 @@ function ResultsPage() {
               <div className="mt-8 text-[11px] tracking-[0.14em] text-muted-foreground">
                 已提交 {result.submittedJudges.length} 人
               </div>
-              <ul className="mt-3 space-y-2 text-[12px] text-muted-foreground">
+              {result.submittedJudges.length > 0 && <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
+                <label className="flex items-center gap-2"><Checkbox aria-label="全选已提交评委" disabled={!returnAllowed} checked={result.submittedJudges.every(j => selectedBallots.includes(j.ballotId))} onCheckedChange={v => setSelectedBallots(v === true ? result.submittedJudges.map(j => j.ballotId) : [])} />全选</label>
+                <Button size="sm" variant="outline" disabled={!returnAllowed || !selectedBallots.some(id => result.submittedJudges.some(j => j.ballotId === id))} onClick={() => { setReturnReason(""); setReturnTarget(result.submittedJudges.filter(j => selectedBallots.includes(j.ballotId)).map(j => ({ id: j.ballotId, name: j.judgeName }))); }}>批量退回选票</Button>
+              </div>}
+              {!returnAllowed && <p className="mt-3 text-xs text-muted-foreground">退回仅适用于进行中、未归档且未建立下一轮的场次；已结束场次请先重新开放。</p>}
+              <ul className="mt-3 space-y-2 text-[12px]">
                 {result.submittedJudges.map((sheet) => (
-                  <li key={sheet.judgeId} className="tracking-[0.1em]">
-                    {sheet.judgeName}
+                  <li key={sheet.ballotId} className="flex items-center justify-between gap-3 border-b border-border pb-2 tracking-[0.1em]">
+                    <label className="flex min-w-0 items-center gap-2"><Checkbox aria-label={`选择退回 ${sheet.judgeName}`} disabled={!returnAllowed} checked={selectedBallots.includes(sheet.ballotId)} onCheckedChange={v => setSelectedBallots(ids => v === true ? [...new Set([...ids, sheet.ballotId])] : ids.filter(id => id !== sheet.ballotId))} />{sheet.judgeName}</label>
+                    <Button variant="ghost" size="sm" disabled={!returnAllowed} onClick={() => { setReturnReason(""); setReturnTarget([{ id: sheet.ballotId, name: sheet.judgeName }]); }}>退回重投</Button>
                   </li>
                 ))}
               </ul>
+              {!!returnedBallots?.length && <div className="mt-6 border-t border-border pt-4 text-xs"><p>退回记录（最近 100 条）</p><ul className="mt-3 space-y-3">{returnedBallots.map(r => <li key={r.id}>{result.submittedJudges.find(j => j.judgeId === r.judge_id)?.judgeName ?? result.pendingJudges.find(j => j.id === r.judge_id)?.full_name ?? "评委"} · 第 {r.revision} 次退回<br /><span className="text-muted-foreground">{r.reason} · {new Date(r.returned_at).toLocaleString("zh-CN")}</span></li>)}</ul></div>}
             </Panel>
           </div>
 
@@ -1124,6 +1158,10 @@ function ResultsPage() {
           )}
         </Panel>
       </div>
+      <PasswordConfirmDialog open={returnTarget.length > 0} onOpenChange={open => { if (!open) setReturnTarget([]); }} title={`退回 ${returnTarget.length} 位评委选票`} subject={returnTarget.map(j => j.name).join("、")} passwordLabel="请输入您的管理员登录密码以确认退回" confirmLabel="核验密码并退回" archiveHint="退回会立即撤销原票计数；原选择与签名留痕保存，评委须重新提交并重新授权签名。已打印或下载的材料请作废并重新生成。" onConfirm={async password => { await returnMutation.mutateAsync({ data: { sessionId, ballotIds: returnTarget.map(j => j.id), reason: returnReason, password } }); }}>
+        <label className="block space-y-2">退回原因<Textarea aria-label="退回原因" maxLength={500} value={returnReason} onChange={e => setReturnReason(e.target.value)} placeholder="例如：评委反馈个别对象表态有误，请重新核对" /></label>
+        <p>本次仅退回以上评委，其他评委选票不变；原表决选项将保留供本人修改。</p>
+      </PasswordConfirmDialog>
       {confirmDialog}
       <PasswordConfirmDialog
         open={!!archiveDelete}

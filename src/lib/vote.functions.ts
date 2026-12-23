@@ -23,6 +23,7 @@ export const submitBallot = createServerFn({ method: "POST" })
           .array(z.object({ candidateId: z.string().uuid(), choice: choiceEnum }))
           .max(500),
         sign: z.boolean().optional(),
+        revision: z.number().int().nonnegative().optional(),
       })
       .parse(input),
   )
@@ -39,6 +40,9 @@ export const submitBallot = createServerFn({ method: "POST" })
         .select("id, submitted_at, signed_at").eq("session_id", data.sessionId).eq("judge_id", judge.id).maybeSingle();
       if (error) throw error;
       if (!ballot) return null;
+      const { data: latest, error: revisionError } = await context.supabase.from("ballot_returns").select("revision").eq("session_id", data.sessionId).eq("judge_id", judge.id).order("revision", { ascending: false }).limit(1).maybeSingle();
+      if (revisionError) throw revisionError;
+      if ((latest?.revision ?? 0) !== (data.revision ?? 0)) return { status: "rejected", message: "选票已退回，请解除旧选票锁定并重新核对提交" };
       const items = await fetchAllBallotItems(context.supabase, [ballot.id]);
       const stored = items.map(i => ({ candidateId: i.candidate_id, choice: i.choice })) as BallotChoice[];
       return sameBallot(data.choices, stored)
@@ -51,6 +55,7 @@ export const submitBallot = createServerFn({ method: "POST" })
       _choices: data.choices,
       // 签名图片由数据库从管理员绑定的签名中取，这里只传“本人是否授权”。
       _sign: data.sign === true,
+      _revision: data.revision ?? 0,
     });
     if (error) {
       const committed = await existing();
