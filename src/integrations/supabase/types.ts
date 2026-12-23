@@ -98,6 +98,8 @@ export type Database = {
           id: string
           judge_id: string
           session_id: string
+          signature_data: string | null
+          signed_at: string | null
           submitted_at: string
         }
         ComputedFields: never
@@ -106,6 +108,8 @@ export type Database = {
           id?: string
           judge_id: string
           session_id: string
+          signature_data?: string | null
+          signed_at?: string | null
           submitted_at?: string
         }
         Update: {
@@ -113,6 +117,8 @@ export type Database = {
           id?: string
           judge_id?: string
           session_id?: string
+          signature_data?: string | null
+          signed_at?: string | null
           submitted_at?: string
         }
         Relationships: [
@@ -254,6 +260,39 @@ export type Database = {
             columns: ["session_id"]
             isOneToOne: false
             referencedRelation: "vote_sessions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      judge_signatures: {
+        Row: {
+          created_at: string
+          judge_id: string
+          signature_data: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          judge_id: string
+          signature_data: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          created_at?: string
+          judge_id?: string
+          signature_data?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "judge_signatures_judge_id_fkey"
+            columns: ["judge_id"]
+            isOneToOne: true
+            referencedRelation: "judges"
             referencedColumns: ["id"]
           },
         ]
@@ -913,7 +952,7 @@ export type Database = {
       session_is_open: { Args: { _session_id: string }; Returns: boolean }
       session_school_id: { Args: { _session_id: string }; Returns: string }
       submit_ballot: {
-        Args: { _choices: Json; _session_id: string }
+        Args: { _choices: Json; _session_id: string; _sign?: boolean }
         Returns: Json
       }
     }
