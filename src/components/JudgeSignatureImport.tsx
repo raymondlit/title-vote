@@ -6,13 +6,14 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { fetchSignatures, fetchSignatureStatus, removeSignature, saveSignatures } from "@/lib/judgeSignature";
 import { layoutProblem, signatureDraftProblem, type SignatureDraft, type SignatureJudge, type TableLayout } from "@/lib/signatureImport";
+import { downloadSignatureSheetPdf, downloadSignatureSheetWord, downloadSignatureSheetXlsx, printSignatureSheet } from "@/lib/signatureSheet";
 import type { ScanPage, openSignatureFile } from "@/lib/signatureScan";
 import { useConfirm } from "@/components/ConfirmDialog";
 
 const DEFAULT_LAYOUT: TableLayout = { top: 20, bottom: 90, left: 60, right: 95, nameLeft: 15, nameRight: 35, rows: 10 };
 const POSITION_FIELDS = [{ key: "top", label: "首位签名上边界" }, { key: "bottom", label: "末位签名下边界" }, { key: "nameLeft", label: "姓名列左边界" }, { key: "nameRight", label: "姓名列右边界" }, { key: "left", label: "签名列左边界" }, { key: "right", label: "签名列右边界" }] as const;
 
-export function JudgeSignatureImport({ judges, userId, onClose }: { judges: SignatureJudge[]; userId: string; onClose: () => void }) {
+export function JudgeSignatureImport({ judges, userId, schoolName = "", onClose }: { judges: SignatureJudge[]; userId: string; schoolName?: string; onClose: () => void }) {
   const queryClient = useQueryClient();
   const { confirm, dialog } = useConfirm();
   const documentRef = useRef<Awaited<ReturnType<typeof openSignatureFile>> | null>(null);
@@ -26,6 +27,7 @@ export function JudgeSignatureImport({ judges, userId, onClose }: { judges: Sign
   const [boundaries, setBoundaries] = useState<number[] | null>(null);
   const [rows, setRows] = useState<SignatureDraft[]>([]);
   const [busy, setBusy] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
   const [ocrWarning, setOcrWarning] = useState(false);
@@ -115,12 +117,43 @@ export function JudgeSignatureImport({ judges, userId, onClose }: { judges: Sign
   const disabled = isLocked || writing;
   function patchRow(key: string, patch: Partial<SignatureDraft>) { setRows((previous) => previous.map((r) => r.key === key ? { ...r,...patch } : r)); }
 
+  async function exportSheet(kind: "pdf" | "word" | "xlsx" | "print") {
+    if (!judges.length || exporting) return;
+    setError("");
+    if (kind === "print") {
+      if (!printSignatureSheet(judges, schoolName)) toast.error("浏览器拦截了打印窗口，请允许弹窗或改用下载 PDF");
+      return;
+    }
+    if (kind === "word") { downloadSignatureSheetWord(judges, schoolName); toast.success("评委签到表 Word 已下载"); return; }
+    setExporting(true);
+    try {
+      if (kind === "pdf") { await downloadSignatureSheetPdf(judges, schoolName); toast.success("评委签到表 PDF 已下载"); }
+      else { await downloadSignatureSheetXlsx(judges, schoolName); toast.success("评委签到表 Excel 已下载"); }
+    } catch (e) { setError(e instanceof Error ? e.message : "签到表生成失败，请重试"); }
+    finally { setExporting(false); }
+  }
+
   return <Dialog open onOpenChange={(open) => { if (!open && !disabled) onClose(); }}>
     <DialogContent className="max-h-[92dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-none sm:max-w-6xl" onPointerDownOutside={(e) => e.preventDefault()} onEscapeKeyDown={(e) => { if (disabled) e.preventDefault(); }}>
-      <DialogHeader><DialogTitle>签到表签名核对</DialogTitle><DialogDescription>统一表头：序号、姓名、单位、签名。原表在浏览器本地处理，仅经您确认的签名图片保存到本校评委账号。不会自动签署选票。</DialogDescription></DialogHeader>
+      <DialogHeader><DialogTitle>签到表签名管理</DialogTitle><DialogDescription>先按当前评委顺序下载标准四列签到表（序号、姓名、单位、签名）供现场手签，再上传扫描件自动裁切并核对绑定。原表在浏览器本地处理，仅经确认的签名保存到评委账号。</DialogDescription></DialogHeader>
       {dialog}
       <div className="space-y-6 text-sm">
-        <label className="block space-y-2"><span>上传签到表（PDF / JPG / PNG，最多 20MB、20 页）</span><Input aria-label="上传签到表" type="file" accept=".pdf,.jpg,.jpeg,.png" disabled={disabled} onChange={(e) => { const file=e.target.files?.[0]; e.target.value=""; if (file) void openFile(file); }} /></label>
+        <section className="space-y-3 border p-4">
+          <div className="space-y-1">
+            <h3 className="font-medium">第一步：评委签到表下载</h3>
+            <p className="text-xs text-muted-foreground">按当前设置的评委顺序与姓名生成（共 {judges.length} 位评委），统一表头为「序号、姓名、单位、签名」。下载 PDF 打印签字后，扫描回传可直接自动定位裁切。</p>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <Button onClick={() => void exportSheet("pdf")} disabled={!judges.length || exporting}>{exporting ? "正在生成…" : "下载签到表 PDF"}</Button>
+            <Button variant="outline" onClick={() => void exportSheet("print")} disabled={!judges.length || exporting}>直接打印签到表</Button>
+            <Button variant="outline" onClick={() => void exportSheet("word")} disabled={!judges.length || exporting}>下载 Word</Button>
+            <Button variant="outline" onClick={() => void exportSheet("xlsx")} disabled={!judges.length || exporting}>下载 Excel</Button>
+          </div>
+        </section>
+        <section className="space-y-3 border-t pt-5">
+          <h3 className="font-medium">第二步：上传已签签到表并识别核对</h3>
+          <label className="block space-y-2"><span>上传签到表（PDF / JPG / PNG，最多 20MB、20 页）</span><Input aria-label="上传签到表" type="file" accept=".pdf,.jpg,.jpeg,.png" disabled={disabled} onChange={(e) => { const file=e.target.files?.[0]; e.target.value=""; if (file) void openFile(file); }} /></label>
+        </section>
         {error && <p role="alert" className="text-destructive">{error}</p>}
         {progress && <p role="status" className="text-muted-foreground">{progress}</p>}
         {page && <>

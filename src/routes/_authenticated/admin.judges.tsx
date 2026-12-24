@@ -487,7 +487,7 @@ ${rows}</table>
 
   return (
     <Shell nav={ADMIN_NAV}>
-      {showSignatures && session.data?.userId && <JudgeSignatureImport judges={judgeList} userId={session.data.userId} onClose={() => setShowSignatures(false)} />}
+      {showSignatures && session.data?.userId && <JudgeSignatureImport judges={judgeList} userId={session.data.userId} schoolName={school.data?.name ?? ""} onClose={() => setShowSignatures(false)} />}
       {slipJudgeId && <JudgeCredentialSlip judgeId={slipJudgeId} schoolName={school.data?.name ?? ""} slug={schoolSlug ?? ""} onClose={() => setSlipJudgeId(null)} />}
       <PageTitle
         title="评委管理"
