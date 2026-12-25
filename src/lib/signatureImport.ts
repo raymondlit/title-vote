@@ -3,6 +3,31 @@ export type TableLayout = { top: number; bottom: number; left: number; right: nu
 export type SignatureDraft = { key: string; page: number; row: number; name: string; judgeId: string; image: string; confirmed: boolean };
 export type LineBand = { start: number; end: number; center: number };
 export type SignatureGrid = { columns: LineBand[]; rows: LineBand[] };
+/** Percentage bounds describe the exact pixels used by preview and extraction. */
+export type SignatureFrame = { left: number; right: number; top: number; bottom: number };
+export type SignatureEdge = keyof SignatureFrame;
+
+export function signatureFrame(width: number, height: number, layout: TableLayout, boundaries: number[] | null, grid: SignatureGrid | null, row: number, column = 3): SignatureFrame {
+  const top = boundaries?.[row] ?? layout.top + (layout.bottom-layout.top)*row/layout.rows;
+  const bottom = boundaries?.[row+1] ?? layout.top + (layout.bottom-layout.top)*(row+1)/layout.rows;
+  const detected = grid ? innerCellBounds(grid, row, column) : null;
+  const leftEdge = detected?.left ?? Math.round(width * (column === 1 ? layout.nameLeft : layout.left) / 100);
+  const rightEdge = detected ? detected.right + 1 : Math.round(width * (column === 1 ? layout.nameRight : layout.right) / 100);
+  const topEdge = detected?.top ?? Math.round(height * top / 100);
+  const bottomEdge = detected ? detected.bottom + 1 : Math.round(height * bottom / 100);
+  const inset = detected ? Math.min(6, Math.max(2, Math.round(Math.min(rightEdge-leftEdge, bottomEdge-topEdge)*0.02))) : Math.max(3, Math.round(width/350));
+  return { left: (leftEdge+inset)/width*100, right: Math.max(leftEdge+inset+1,rightEdge-inset)/width*100, top: (topEdge+inset)/height*100, bottom: Math.max(topEdge+inset+1,bottomEdge-inset)/height*100 };
+}
+
+export function moveSignatureEdge(frames: SignatureFrame[], row: number, edge: SignatureEdge, value: number, wholeColumn = false): SignatureFrame[] {
+  if (!Number.isFinite(value)) return frames;
+  return frames.map((frame, i) => {
+    if (i !== row && !(wholeColumn && (edge === "left" || edge === "right"))) return frame;
+    const min = edge === "right" ? frame.left+0.2 : edge === "bottom" ? frame.top+0.2 : 0;
+    const max = edge === "left" ? frame.right-0.2 : edge === "top" ? frame.bottom-0.2 : 100;
+    return { ...frame, [edge]: Math.max(min, Math.min(max, value)) };
+  });
+}
 
 export function normalizeSignatureName(name: string): string {
   return name.normalize("NFKC").replace(/[\s·・]/g, "").trim();

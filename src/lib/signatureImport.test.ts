@@ -1,9 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { innerCellBounds, layoutProblem, lineBands, lineCenters, matchSignatureJudge, removeRuledLines, signatureDraftProblem, transparentSignature } from "./signatureImport";
+import { signatureFrame, moveSignatureEdge, innerCellBounds, layoutProblem, lineBands, lineCenters, matchSignatureJudge, removeRuledLines, signatureDraftProblem, transparentSignature } from "./signatureImport";
 
 const judges = [{ id: "a", full_name: "张三", username: "j01", unit: "学院" }, { id: "b", full_name: "李四", username: "j02", unit: null }];
 const layout = { top: 10, bottom: 90, left: 60, right: 95, nameLeft: 12, nameRight: 30, rows: 3 };
 describe("签到签名导入", () => {
+  it("逐格拖动不改其他行，并限制在原图内且不能反转", () => {
+    const frames = [{ left: 60, right: 95, top: 10, bottom: 30 }, { left: 60, right: 95, top: 31, bottom: 50 }];
+    expect(moveSignatureEdge(frames,0,"left",70)).toEqual([{ ...frames[0],left:70 },frames[1]]);
+    expect(moveSignatureEdge(frames,0,"top",45)[0]?.top).toBe(29.8);
+    expect(moveSignatureEdge(frames,0,"right",120)[0]?.right).toBe(100);
+    expect(moveSignatureEdge(frames,0,"left",70,true)[1]?.left).toBe(70);
+    expect(moveSignatureEdge(frames,0,"bottom",25,true)[1]).toEqual(frames[1]);
+  });
+  it("预览和裁切共用最终内缩范围且保留不等高行", () => {
+    const frame = signatureFrame(1000,1000,layout,[10,20,50,90],null,1);
+    expect(frame.left).toBeCloseTo(60.3);
+    expect(frame.right).toBeCloseTo(94.7);
+    expect(frame.top).toBeCloseTo(20.3);
+    expect(frame.bottom).toBeCloseTo(49.7);
+  });
+  it("四条边均可独立校准", () => {
+    const frames = [{ left:60,right:95,top:10,bottom:30 }];
+    expect(moveSignatureEdge(frames,0,"left",65)[0]?.left).toBe(65);
+    expect(moveSignatureEdge(frames,0,"right",90)[0]?.right).toBe(90);
+    expect(moveSignatureEdge(frames,0,"top",12)[0]?.top).toBe(12);
+    expect(moveSignatureEdge(frames,0,"bottom",28)[0]?.bottom).toBe(28);
+  });
   it("只提出唯一姓名匹配，不按名单位置猜测", () => {
     expect(matchSignatureJudge(" 李 四\n", judges)).toBe("b");
     expect(matchSignatureJudge("张二", judges)).toBe("");
