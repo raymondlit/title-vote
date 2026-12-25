@@ -1,6 +1,8 @@
 export type SignatureJudge = { id: string; full_name: string; username: string | null; unit: string | null };
 export type TableLayout = { top: number; bottom: number; left: number; right: number; nameLeft: number; nameRight: number; rows: number };
 export type SignatureDraft = { key: string; page: number; row: number; name: string; judgeId: string; image: string; confirmed: boolean };
+export type LineBand = { start: number; end: number; center: number };
+export type SignatureGrid = { columns: LineBand[]; rows: LineBand[] };
 
 export function normalizeSignatureName(name: string): string {
   return name.normalize("NFKC").replace(/[\s·・]/g, "").trim();
@@ -33,15 +35,34 @@ export function signatureDraftProblem(rows: SignatureDraft[], judges: SignatureJ
   return null;
 }
 
-/** Find contiguous ruled lines and use their centre, not each ink pixel. */
-export function lineCenters(counts: number[], threshold: number): number[] {
-  const result: number[] = [];
+/** Find contiguous ruled lines and retain their full width, not just their centre. */
+export function lineBands(counts: number[], threshold: number): LineBand[] {
+  const result: LineBand[] = [];
   let start = -1;
   for (let i = 0; i <= counts.length; i++) {
     if ((counts[i] ?? 0) >= threshold) { if (start < 0) start = i; }
-    else if (start >= 0) { result.push(Math.round((start + i - 1) / 2)); start = -1; }
+    else if (start >= 0) {
+      const end = i - 1;
+      result.push({ start, end, center: Math.round((start + end) / 2) });
+      start = -1;
+    }
   }
   return result;
+}
+
+export function lineCenters(counts: number[], threshold: number): number[] {
+  return lineBands(counts, threshold).map((line) => line.center);
+}
+
+/** Return the inside of a detected cell, excluding both complete grid lines. */
+export function innerCellBounds(grid: SignatureGrid, row: number, column: number): { left: number; right: number; top: number; bottom: number } | null {
+  const leftLine = grid.columns[column];
+  const rightLine = grid.columns[column + 1];
+  const topLine = grid.rows[row + 1];
+  const bottomLine = grid.rows[row + 2];
+  if (!leftLine || !rightLine || !topLine || !bottomLine) return null;
+  const bounds = { left: leftLine.end + 1, right: rightLine.start - 1, top: topLine.end + 1, bottom: bottomLine.start - 1 };
+  return bounds.right >= bounds.left && bounds.bottom >= bounds.top ? bounds : null;
 }
 
 /** Remove paper colour; keep antialiasing, requiring actual ink before binding. */
@@ -55,4 +76,46 @@ export function transparentSignature(rgba: Uint8ClampedArray): { pixels: Uint8Cl
     if (alpha > 60) ink++;
   }
   return { pixels, ink };
+}
+/**
+ * Remove only long, thin ruled lines at a cell edge (or spanning almost the
+ * whole cell). Ordinary short handwriting strokes are left untouched.
+ */
+export function removeRuledLines(pixels: Uint8ClampedArray, width: number, height: number): { pixels: Uint8ClampedArray; ink: number; removed: number } {
+  const output = new Uint8ClampedArray(pixels);
+  if (width < 1 || height < 1 || pixels.length !== width * height * 4) return { pixels: output, ink: 0, removed: 0 };
+  const horizontalCounts = new Array<number>(height).fill(0);
+  const verticalCounts = new Array<number>(width).fill(0);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    if ((pixels[(y * width + x) * 4 + 3] ?? 0) > 30) {
+      horizontalCounts[y] = (horizontalCounts[y] ?? 0) + 1;
+      verticalCounts[x] = (verticalCounts[x] ?? 0) + 1;
+    }
+  }
+  const horizontal = lineBands(horizontalCounts, Math.max(8, Math.ceil(width * 0.55)));
+  const vertical = lineBands(verticalCounts, Math.max(8, Math.ceil(height * 0.55)));
+  let removed = 0;
+  const clear = (x: number, y: number) => {
+    const index = (y * width + x) * 4 + 3;
+    if ((output[index] ?? 0) > 0) { output[index] = 0; removed++; }
+  };
+  for (const band of horizontal) {
+    if (band.end - band.start + 1 > Math.max(8, Math.round(height * 0.25))) continue;
+    const edge = Math.max(2, Math.round(height * 0.08));
+    let peak = 0;
+    for (let y = band.start; y <= band.end; y++) peak = Math.max(peak, horizontalCounts[y] ?? 0);
+    if (band.start > edge && band.end < height - 1 - edge && peak < width * 0.9) continue;
+    for (let y = Math.max(0, band.start - 1); y <= Math.min(height - 1, band.end + 1); y++) for (let x = 0; x < width; x++) clear(x, y);
+  }
+  for (const band of vertical) {
+    if (band.end - band.start + 1 > Math.max(8, Math.round(width * 0.25))) continue;
+    const edge = Math.max(2, Math.round(width * 0.08));
+    let peak = 0;
+    for (let x = band.start; x <= band.end; x++) peak = Math.max(peak, verticalCounts[x] ?? 0);
+    if (band.start > edge && band.end < width - 1 - edge && peak < height * 0.9) continue;
+    for (let x = Math.max(0, band.start - 1); x <= Math.min(width - 1, band.end + 1); x++) for (let y = 0; y < height; y++) clear(x, y);
+  }
+  let ink = 0;
+  for (let i = 3; i < output.length; i += 4) if ((output[i] ?? 0) > 60) ink++;
+  return { pixels: output, ink, removed };
 }

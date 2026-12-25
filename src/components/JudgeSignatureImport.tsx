@@ -5,13 +5,22 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { fetchSignatures, fetchSignatureStatus, removeSignature, saveSignatures } from "@/lib/judgeSignature";
-import { layoutProblem, signatureDraftProblem, type SignatureDraft, type SignatureJudge, type TableLayout } from "@/lib/signatureImport";
+import { innerCellBounds, layoutProblem, signatureDraftProblem, type SignatureDraft, type SignatureGrid, type SignatureJudge, type TableLayout } from "@/lib/signatureImport";
 import { downloadSignatureSheetPdf, downloadSignatureSheetWord, downloadSignatureSheetXlsx, printSignatureSheet } from "@/lib/signatureSheet";
 import type { ScanPage, openSignatureFile } from "@/lib/signatureScan";
 import { useConfirm } from "@/components/ConfirmDialog";
 
 const DEFAULT_LAYOUT: TableLayout = { top: 20, bottom: 90, left: 60, right: 95, nameLeft: 15, nameRight: 35, rows: 10 };
 const POSITION_FIELDS = [{ key: "top", label: "首位签名上边界" }, { key: "bottom", label: "末位签名下边界" }, { key: "nameLeft", label: "姓名列左边界" }, { key: "nameRight", label: "姓名列右边界" }, { key: "left", label: "签名列左边界" }, { key: "right", label: "签名列右边界" }] as const;
+
+function previewFrame(page: ScanPage, layout: TableLayout, boundaries: number[] | null, grid: SignatureGrid | null, index: number) {
+  const top = boundaries?.[index] ?? layout.top + (layout.bottom-layout.top)*index/layout.rows;
+  const bottom = boundaries?.[index+1] ?? layout.top + (layout.bottom-layout.top)*(index+1)/layout.rows;
+  const fallback = { left: layout.left, width: layout.right-layout.left, top, height: bottom-top };
+  const cell = grid ? innerCellBounds(grid, index, 3) : null;
+  if (!cell) return fallback;
+  return { left: cell.left/page.canvas.width*100, width: (cell.right-cell.left+1)/page.canvas.width*100, top: cell.top/page.canvas.height*100, height: (cell.bottom-cell.top+1)/page.canvas.height*100 };
+}
 
 export function JudgeSignatureImport({ judges, userId, schoolName = "", onClose }: { judges: SignatureJudge[]; userId: string; schoolName?: string; onClose: () => void }) {
   const queryClient = useQueryClient();
@@ -25,6 +34,7 @@ export function JudgeSignatureImport({ judges, userId, schoolName = "", onClose 
   const [fileName, setFileName] = useState("");
   const [layout, setLayout] = useState(DEFAULT_LAYOUT);
   const [boundaries, setBoundaries] = useState<number[] | null>(null);
+  const [grid, setGrid] = useState<SignatureGrid | null>(null);
   const [rows, setRows] = useState<SignatureDraft[]>([]);
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -47,8 +57,8 @@ export function JudgeSignatureImport({ judges, userId, schoolName = "", onClose 
     const next = await doc.getPage(number);
     const found = scan.detectSignatureLayout(next.canvas);
     setPage(next); setPageNumber(number);
-    setLayout(found?.layout ?? DEFAULT_LAYOUT); setBoundaries(found?.boundaries ?? null);
-    setProgress(found ? `已定位四列表格，本页 ${found.layout.rows} 人。请对照原图检查裁切范围。` : "未能可靠定位表格，请调整边界和本页人数后裁切。照片请先转正，避免歪斜。" );
+    setLayout(found?.layout ?? DEFAULT_LAYOUT); setBoundaries(found?.boundaries ?? null); setGrid(found?.grid ?? null);
+    setProgress(found ? `已按表格线内缘定位，本页 ${found.layout.rows} 人；裁切时会自动去除残留横线、竖线。` : "未能可靠定位表格，请调整边界和本页人数后裁切。照片请先转正，避免歪斜。" );
   }
 
   async function openFile(file: File) {
@@ -81,7 +91,7 @@ export function JudgeSignatureImport({ judges, userId, schoolName = "", onClose 
     const timer = window.setTimeout(() => controller.abort(), 120_000);
     try {
       const scan = await import("@/lib/signatureScan");
-      const result = await scan.scanSignatureRows(page,pageNumber,layout,judges,boundaries,setProgress,controller.signal);
+      const result = await scan.scanSignatureRows(page,pageNumber,layout,judges,boundaries,setProgress,controller.signal,grid);
       setRows((previous) => [...previous.filter((r) => r.page !== pageNumber), ...result.rows].sort((a,b) => a.page-b.page || a.row-b.row));
       setOcrWarning(result.ocrFailed);
       setProgress(`已裁切本页 ${result.rows.length} 行。请逐人核对姓名、账号和手迹，再勾选确认。`);
@@ -162,14 +172,13 @@ export function JudgeSignatureImport({ judges, userId, schoolName = "", onClose 
             <div className="relative self-start overflow-hidden border bg-background" aria-label="原表裁切预览">
               <img src={page.preview} alt="签到表原图" width={page.canvas.width} height={page.canvas.height} className="h-auto w-full" />
               {!layoutProblem(layout) && Array.from({length:layout.rows},(_,i) => {
-                const top=boundaries?.[i] ?? layout.top+(layout.bottom-layout.top)*i/layout.rows;
-                const bottom=boundaries?.[i+1] ?? layout.top+(layout.bottom-layout.top)*(i+1)/layout.rows;
-                return <div key={i} className="pointer-events-none absolute border border-primary bg-primary/10" style={{left:`${layout.left}%`,width:`${layout.right-layout.left}%`,top:`${top}%`,height:`${bottom-top}%`}}><span className="bg-background/90 px-1 text-xs text-foreground">{i+1}</span></div>;
+                const frame = previewFrame(page, layout, boundaries, grid, i);
+                return <div key={i} className="pointer-events-none absolute border border-primary bg-primary/10" style={{left:`${frame.left}%`,width:`${frame.width}%`,top:`${frame.top}%`,height:`${frame.height}%`}}><span className="bg-background/90 px-1 text-xs text-foreground">{i+1}</span></div>;
               })}
             </div>
             <div className="space-y-3"><h3 className="font-medium">校准裁切范围</h3><p className="text-xs text-muted-foreground">边界为相对原图的百分比；不含表头。识别出的不等高行可直接裁切，修改范围后按人数均分。</p>
-              <label className="block">本页人数（不含表头）<Input aria-label="本页人数（不含表头）" type="number" min={1} max={100} value={layout.rows} disabled={disabled} onChange={(e) => { setLayout({...layout,rows:Number(e.target.value)}); setBoundaries(null); }} /></label>
-              {POSITION_FIELDS.map(({key,label}) => <label key={key} className="block text-xs">{label}（%）<Input aria-label={label} type="number" min={0} max={100} step={0.1} value={Math.round(layout[key]*10)/10} disabled={disabled} onChange={(e) => { setLayout({...layout,[key]:Number(e.target.value)}); setBoundaries(null); }} /></label>)}
+              <label className="block">本页人数（不含表头）<Input aria-label="本页人数（不含表头）" type="number" min={1} max={100} value={layout.rows} disabled={disabled} onChange={(e) => { setLayout({...layout,rows:Number(e.target.value)}); setBoundaries(null); setGrid(null); }} /></label>
+              {POSITION_FIELDS.map(({key,label}) => <label key={key} className="block text-xs">{label}（%）<Input aria-label={label} type="number" min={0} max={100} step={0.1} value={Math.round(layout[key]*10)/10} disabled={disabled} onChange={(e) => { setLayout({...layout,[key]:Number(e.target.value)}); setBoundaries(null); setGrid(null); }} /></label>)}
               <Button onClick={() => void extract()} disabled={disabled}>识别并裁切本页签名</Button>
               {busy && abortRef.current && <Button variant="outline" onClick={() => abortRef.current?.abort()}>取消识别</Button>}
             </div>
