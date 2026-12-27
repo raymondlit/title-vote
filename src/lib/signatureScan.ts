@@ -1,8 +1,10 @@
 import { signatureFrame, layoutProblem, lineBands, matchSignatureJudge, removeRuledLines, transparentSignature, type SignatureFrame, type SignatureDraft, type SignatureGrid, type SignatureJudge, type TableLayout } from "./signatureImport";
-import model from "@/assets/signature-ocr.asset.json";
 import ocrWorkerUrl from "tesseract.js/dist/worker.min.js?url";
 import ocrCoreUrl from "tesseract.js-core/tesseract-core-lstm.wasm.js?url";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+
+// 中文识别模型随系统打包在 public/models，断网或本地化部署时也能加载。
+const OCR_MODEL_DIR = "/models/";
 
 export type ScanPage = { canvas: HTMLCanvasElement; preview: string };
 export type { SignatureGrid } from "./signatureImport";
@@ -112,7 +114,7 @@ export async function scanSignatureRows(page: ScanPage, pageNumber: number, layo
       // Use a string code and our own same-origin model directory instead.
       let failInitialization: (reason: Error) => void = () => {};
       const initializationFailure = new Promise<never>((_, reject) => { failInitialization = reject; });
-      const pending = createWorker("chi_sim", OEM.LSTM_ONLY, { workerPath: new URL(ocrWorkerUrl, window.location.href).href, corePath: new URL(ocrCoreUrl, window.location.href).href, langPath: new URL(".",new URL(model.url,window.location.href)).href, gzip: false, cacheMethod: "none", errorHandler: () => failInitialization(new Error("中文识别工具暂不可用")) });
+      const pending = createWorker("chi_sim", OEM.LSTM_ONLY, { workerPath: new URL(ocrWorkerUrl, window.location.href).href, corePath: new URL(ocrCoreUrl, window.location.href).href, langPath: new URL(OCR_MODEL_DIR, window.location.href).href.replace(/\/$/, ""), gzip: false, cacheMethod: "none", errorHandler: () => failInitialization(new Error("中文识别工具暂不可用")) });
       void pending.then((loaded) => { if (signal.aborted) void loaded.terminate(); }, () => {});
       worker = await abortable(Promise.race([pending,initializationFailure]),signal);
       if (signal.aborted) throw new Error("已取消识别");
