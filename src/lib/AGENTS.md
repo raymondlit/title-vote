@@ -5,3 +5,4 @@
 - `schools.enable_judge_signature` (default on, `signatureEnabled`) is the school-wide switch: off hides signing for judges and leaves every live document blank for paper signing, and the ballot triggers enforce it (insert drops the signature but keeps the ballot, self-sign is refused) so a queued ballot is never rejected by a switch change; bound signatures and already-made archives are kept.
 
 - Ballot returns preserve an immutable audit snapshot in `ballot_returns`, remove only the active ballot transactionally after password reauthentication, and use per-judge/session revisions in `submit_ballot` and offline queues to reject pre-return deliveries.
+- The Chinese OCR model for sign-in sheets ships in `public/models/` and loads same-origin (`signatureScan.ts`), never from a CDN, so name recognition works in offline/on-premise deployments.
