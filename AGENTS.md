@@ -37,4 +37,4 @@
 - Ballot read policies use uncorrelated membership sets and constant role gates to avoid per-item RLS work without widening access.
 - Exact server acceptance cancels stale in-flight session reads, then seeds account-scoped confirmation details and receipt; cold details load separately so read failures never hide success or reopen voting.
 - Abstain (`schools.enable_abstain`): recommends ≤ quota, else = quota; `quotaStatus` mirrors `submit_ballot`.
-- On-premise deployment lives in `deploy/local/` (rules in its AGENTS.md); never put account credentials in source.
+- Local deploy: see `deploy/local/AGENTS.md`.
