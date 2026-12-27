@@ -37,4 +37,4 @@
 - Ballot read policies use uncorrelated membership sets and constant role gates to avoid per-item RLS work without widening access.
 - Exact server acceptance cancels stale in-flight session reads, then seeds account-scoped confirmation details and receipt; cold details load separately so read failures never hide success or reopen voting.
 - Abstain (`schools.enable_abstain`): recommends ≤ quota, else = quota; `quotaStatus` mirrors `submit_ballot`.
-- On-premise deployment files live in `deploy/local/`; the first superadmin is created by `seed-admin.sql` with a caller-supplied password (bcrypt only, idempotent), never a credential in source. A fresh database applies `supabase/migrations` then `drizzle/migrations`; `tests/e2e/seed_admin.sh` verifies both on a throwaway Postgres + auth server.
+- On-premise deployment lives in `deploy/local/` (rules in its AGENTS.md); never put account credentials in source.
