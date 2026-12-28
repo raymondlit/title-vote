@@ -1,5 +1,6 @@
 // Starts the packaged standalone server. Works from the package (./app) and from source (./dist/app).
 import { createHash } from "node:crypto";
+import { createServer } from "node:net";
 import { existsSync, readFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { dirname, join } from "node:path";
@@ -38,11 +39,17 @@ Object.assign(process.env, {
   SUPABASE_SERVICE_ROLE_KEY: config.serviceKey,
 });
 
-process.on("uncaughtException", (error) => {
-  if (error && error.code === "EADDRINUSE") {
-    fail(`端口 ${config.port} 已被占用。请关闭占用它的程序，或修改 ${CONFIG_NAME} 中的 PORT 后重新启动。`);
-  }
-  throw error;
+// Probe first: the server itself may share or silently lose a port that is already taken.
+await new Promise((done) => {
+  const probe = createServer();
+  probe.once("error", (error) => {
+    fail(
+      error.code === "EADDRINUSE"
+        ? `端口 ${config.port} 已被占用（系统可能已经在运行）。请关闭占用它的程序，或修改 ${CONFIG_NAME} 中的 PORT 后重新启动。`
+        : `无法使用端口 ${config.port}：${error.message}`,
+    );
+  });
+  probe.listen(config.port, "0.0.0.0", () => probe.close(done));
 });
 
 await import(pathToFileURL(entry).href);

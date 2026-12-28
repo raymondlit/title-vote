@@ -2,3 +2,5 @@
 - `seed-admin.sql` creates the first superadmin from a caller-supplied password (bcrypt only, idempotent, refuses school accounts) so no credential ships in source.
 - A fresh database applies `supabase/migrations` then `drizzle/migrations`, each in filename order.
 - `tests/e2e/seed_admin.sh` verifies both on a throwaway Postgres + auth server; rerun it after changing the seed or account tables.
+- `build.mjs` builds with `NITRO_PRESET=node-server` in a child process and assembles `dist/`; `vite.config.ts` stays untouched so the hosted build keeps its own target. Backend URL and anon key are compiled in, so `start.mjs` refuses a config that differs from `build-info.json`.
+- `config.local` (git-ignored via `*.local`) is the only place local secrets live; `env.mjs` must stay dependency-free because it ships inside the package.

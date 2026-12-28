@@ -48,3 +48,40 @@ docker exec supabase-db psql -U postgres -d postgres -v account=admin -v passwor
 | 数据库结构尚未建立 | 先完成第一步 |
 | 未填写密码 / 密码须为 8-72 位… | 按上表要求重新填写 `password` |
 | permission denied for table users | 把两条命令中的 `-U postgres` 换成 `-U supabase_admin` |
+
+## 第三步：打包成独立服务
+
+需要 Node.js 20.19 或 22.12 以上版本。在源码根目录执行：
+
+```sh
+npm install
+```
+
+把 `deploy/local/config.example` 复制为 `deploy/local/config.local`，按文件内说明填写本地后端的地址、
+`ANON_KEY`、`SERVICE_ROLE_KEY` 和端口，然后执行：
+
+```sh
+npm run build:local
+```
+
+完成后得到 `deploy/local/dist` 文件夹，里面是完整的独立服务：
+
+| 内容 | 说明 |
+| --- | --- |
+| `app/` | 系统本身，已包含运行所需的全部文件，不需要再安装依赖 |
+| `start.bat` / `start.sh` | 一键启动 |
+| `config.local` | 本次打包使用的配置，含后端密钥，请勿外传 |
+| `database/` | 第一、二步用到的数据库脚本副本 |
+
+## 第四步：启动
+
+把整个 `dist` 文件夹复制到要运行的电脑（只需装有 Node.js），Windows 双击 `start.bat`，
+Mac / Linux 执行 `./start.sh`。在源码目录里也可以直接执行 `npm run start:local`。
+
+窗口会显示本机地址和局域网地址，评委设备和大屏用局域网地址访问。关闭窗口即停止服务。
+
+- 修改 `PORT` 或 `SERVICE_ROLE_KEY`：改 `config.local` 后重新启动。
+- 修改 `BACKEND_URL` 或 `ANON_KEY`：这两项已写进页面，需要重新执行 `npm run build:local`；
+  启动时发现不一致会直接提示。
+- 提示端口已被占用：系统可能已在运行，或换一个 `PORT`。
+- 局域网内其他设备打不开：在本机防火墙放行该端口。
