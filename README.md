@@ -1,31 +1,123 @@
-# TitleVote Pro
+# TitleVote Pro 职称评审推荐投票平台
 
-设计一个职称评审推荐投票平台，分管理后台，与评委投票前台，管理后台由超级用户icelm@sina.com,密码：65928088Lit，登录后进行设置与管理，首先是管理员的管理，输入学校名称，输入姓名，生成该管理员的用户名与密码，并支持对该管理员的系统权限管理，每个高校可以有多个不同权限的管理员。管理员登录后，可以对显示界面进行二次配置，比如学校的名称，logo等信息，确保每个高校管理的登录界面都是本校个性化的显示，评委投票端的界面也是随管理员二次配置而同步，确保每个学校都是个性化。管理员登录后，导入评委名单，生成评委登录用户名与密码，设置评审类别与分组，总的评委会由评委会主任委员，副主任委员，其权限可以对排评委进行分组，任命组长或小组推选组长，工科组、 理科，文史等，评审类别：高级，中级，非教师系列等可以设置，学科小组也可以动态设置。管理员导入评审对象名单，自动按不同评审类别与学科进行分组。管理员还要设计投票规则，比如总人数30人，只能推荐11人，超过11人则不支持评委提交，并提醒评委存在什么问题。学科小组内有组长在登录评委界面后，发起小组投票，各个评委进行投票，可以选择，推荐，不推荐，弃权三个选项，在每个参评人员名字后面跟一个下拉框显示上述三个选项，评委选择后，提交前，进行二次确认，只有符合规则，才可以提交，并对个人与小组投票生成确认页，管理员端可以查看各学科小组、整个评审类别的投票情况，并提供数据可视化显示的图形界面，支持对于个人与小组，整个类别的投票结果，打印DOC，PDF格式带签名位置的确认单，打印让评委与小组全体人员签字确认。UI风格参考管理  评委端:  https://liz-grew-inns-properly.trycloudflare.com/     
+面向高校职称评审会的推荐投票系统：管理员配置学校、评委、参评人员与投票规则，评委在电脑或 iPad 上表决，
+系统实时计票并生成带签名位置的确认单与归档材料。
 
-  管理端:  https://liz-grew-inns-properly.trycloudflare.com/admin
+- 在线版本：https://titlevote.com
+- 本地化部署：见下方「本地化部署」，完整说明在 [`deploy/local/README.md`](deploy/local/README.md)
 
-✓ 管理员「test_admin」已创建，初始密码：JMnA5WuH（请立即复制保存，仅显示一次）
-系统功能参考：河南省职称评审平台的功能。
+## 主要功能
 
-This project was built with [Lovable](https://lovable.dev).
+| 角色 | 功能 |
+| --- | --- |
+| 超级管理员 | 新建高校，生成各校管理员账号并分配权限 |
+| 高校管理员 | 学校名称与 Logo 个性化；导入评委与参评人员；设置评审类别、学科分组和投票规则；发起、暂停、归档投票场次；多轮投票；实时结果与图表；退回个别或批量选票重投；应急纸质选票；会场进度大屏；评委签到表下载与签名识别绑定；确认单与全套归档材料（PDF / Word） |
+| 评委 | 账号或扫码登录；逐人选择推荐、不推荐、弃权；超出名额时拦截并提示；提交前二次确认；断网时保留选择并自动补交；个人表决确认单 |
 
-**Live app**: https://title-vote.lovable.app
+## 本地化部署
 
-## Build with Lovable
+适用于把系统装在会场的一台电脑上，评委设备通过局域网访问，不依赖外网。
 
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/2257c743-f11c-4292-a959-fe332a7f5c58).
+### 需要准备
 
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
+| 项目 | 要求 |
+| --- | --- |
+| 电脑 | Windows 10/11、macOS 或 Linux，建议内存 8GB 以上 |
+| Docker | Docker Desktop（Windows / Mac）或 Docker Engine（Linux），用于运行本地后端 |
+| Node.js | 20.19 或 22.12 以上版本 |
+| Git | 用于下载源码 |
 
-## Development
+### 步骤概览
 
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+1. **下载源码**
+
+   ```sh
+   git clone <本仓库地址>
+   cd <仓库文件夹>
+   ```
+
+2. **启动本地后端**（数据库、登录服务与网关，默认端口 8000）
+
+   ```sh
+   git clone --depth 1 https://github.com/supabase/supabase supabase-local
+   cd supabase-local/docker
+   cp .env.example .env
+   ```
+
+   打开 `.env`，把 `POSTGRES_PASSWORD`、`JWT_SECRET`、`ANON_KEY`、`SERVICE_ROLE_KEY`、
+   `DASHBOARD_PASSWORD` 改成自己的值（生成方法见该目录的官方说明），然后：
+
+   ```sh
+   docker compose up -d
+   cd ../..
+   ```
+
+3. **建立数据库结构**（先 `supabase/migrations`，再 `drizzle/migrations`）
+
+   ```sh
+   docker cp supabase/migrations supabase-db:/tmp/m1
+   docker cp drizzle/migrations supabase-db:/tmp/m2
+   docker exec supabase-db bash -c 'for f in /tmp/m1/*.sql /tmp/m2/*.sql; do echo "$f"; psql -U postgres -d postgres -v ON_ERROR_STOP=1 -q -1 -f "$f" || exit 1; done'
+   ```
+
+4. **创建初始超级管理员**（密码自己设定，源码中不保存）
+
+   ```sh
+   docker cp deploy/local/seed-admin.sql supabase-db:/tmp/seed-admin.sql
+   docker exec supabase-db psql -U postgres -d postgres -v account=admin -v password="请换成您的密码" -f /tmp/seed-admin.sql
+   ```
+
+5. **填写配置并打包**
+
+   ```sh
+   npm install
+   cp deploy/local/config.example deploy/local/config.local
+   ```
+
+   在 `config.local` 中填写 `BACKEND_URL`（本机局域网地址，如 `http://192.168.1.100:8000`）、
+   `BACKEND_INTERNAL_URL`（同一台电脑填 `http://127.0.0.1:8000`）、`ANON_KEY`、`SERVICE_ROLE_KEY`
+   （后两项与第 2 步 `.env` 中的值相同），然后：
+
+   ```sh
+   npm run build:local
+   ```
+
+6. **启动**
+
+   ```sh
+   npm run start:local
+   ```
+
+   或把 `deploy/local/dist` 文件夹整体复制到运行电脑，Windows 双击 `start.bat`，Mac / Linux 执行 `./start.sh`。
+   窗口会显示本机地址和局域网地址，用第 4 步的账号登录后即可新建高校、导入名单。
+
+7. **（可选）开启现场 HTTPS**：把 `config.local` 中的 `HTTPS=off` 改为 `HTTPS=on` 后重新启动，
+   每台评委设备安装一次本地根证书。
+
+8. **备份**：每场评审结束后导出数据库。
+
+   ```sh
+   docker exec supabase-db pg_dump -U postgres -d postgres -Fc -f /tmp/titlevote.dump
+   docker cp supabase-db:/tmp/titlevote.dump ./titlevote-备份日期.dump
+   ```
+
+各步骤的参数说明、常见提示、内网转发地址、各类设备安装证书的方法，见
+[`deploy/local/README.md`](deploy/local/README.md)。
+
+### 安全提示
+
+- `config.local`、`certs.local` 和后端的 `.env` 含有密钥，请勿上传到代码仓库或外传。
+- 请务必先完成第 4 步再启动系统，并使用自己设定的强密码。
+- 防火墙只需对会场局域网放行系统端口（默认 3000，开启 HTTPS 时另加 3443）。
+
+## 开发
 
 ```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
+npm install
 npm run dev
 ```
+
+规则测试：`bunx vitest run --root . --dir src/lib`；本地证书测试：`node --test deploy/local/cert.test.mjs`；
+初始管理员脚本验证：`tests/e2e/seed_admin.sh`。
+
+本项目使用 [Lovable](https://lovable.dev) 构建，在 Lovable 中的每次修改都会同步到本仓库。

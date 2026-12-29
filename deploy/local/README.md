@@ -1,9 +1,45 @@
-# 本地化部署：数据库初始化与初始管理员
+# 本地化部署完整说明
 
-全新的本地数据库里没有任何账号。按下面两步做完，就能用自己设定的超级管理员账号登录，
+把系统装在会场的一台电脑上，评委设备和大屏通过局域网访问，不依赖外网。
+按顺序做完「准备」和第一至四步即可使用；之后的章节是可选项和说明。
+
+## 准备：安装软件并启动本地后端
+
+| 项目 | 要求 |
+| --- | --- |
+| 电脑 | Windows 10/11、macOS 或 Linux，建议内存 8GB 以上 |
+| Docker | Docker Desktop（Windows / Mac）或 Docker Engine（Linux） |
+| Node.js | 20.19 或 22.12 以上版本 |
+| Git | 用于下载源码 |
+
+下载源码并进入源码根目录（以下命令如无说明都在这里执行）：
+
+```sh
+git clone <本仓库地址>
+cd <仓库文件夹>
+```
+
+本地后端（数据库、登录服务与网关）使用开源的自建后端，通过 Docker 运行：
+
+```sh
+git clone --depth 1 https://github.com/supabase/supabase supabase-local
+cd supabase-local/docker
+cp .env.example .env
+```
+
+打开 `.env`，把 `POSTGRES_PASSWORD`、`JWT_SECRET`、`ANON_KEY`、`SERVICE_ROLE_KEY`、`DASHBOARD_PASSWORD`
+改成自己的值（`ANON_KEY` 和 `SERVICE_ROLE_KEY` 须由 `JWT_SECRET` 生成，方法见该目录的官方说明），然后启动：
+
+```sh
+docker compose up -d
+cd ../..
+```
+
+`docker ps` 中各容器显示 healthy 后，后端即在本机 8000 端口提供服务，数据库容器名为 `supabase-db`。
+记下 `.env` 中的 `ANON_KEY` 和 `SERVICE_ROLE_KEY`，第三步要用。
+
+全新的本地数据库里没有任何账号。完成第一、二步后，就能用自己设定的超级管理员账号登录，
 再在系统里新建高校、生成各校管理员和评委。
-
-以下命令都在源码根目录执行，假设本地后端的数据库容器名为 `supabase-db`。
 
 ## 第一步：建立数据库结构
 
@@ -34,7 +70,8 @@ docker exec supabase-db psql -U postgres -d postgres -v account=admin -v passwor
 | `password` | 登录密码，必填，8-72 位半角字母、数字或符号，不含空格 |
 | `full_name` | 显示姓名，默认「超级管理员」 |
 
-看到「已创建超级管理员，登录账号：admin」即成功。打开系统登录页，用该账号和密码登录。
+看到「已创建超级管理员，登录账号：admin」即成功。系统启动后（第四步），在登录页用该账号和密码登录。
+请务必先完成这一步再启动系统。
 
 - 密码只以加密形式保存在数据库里，脚本和源码中都不留密码。
 - 忘记密码时，用同一个 `account` 和新的 `password` 再执行一次第二步，密码即改为新值。
@@ -131,3 +168,31 @@ Mac / Linux 执行 `./start.sh`。在源码目录里也可以直接执行 `npm r
 - 单位有自己签发的证书时，填写 `HTTPS_CERT_FILE` 和 `HTTPS_KEY_FILE`，系统不再生成现场证书。
 - 用 `https://` 地址访问时，如果 `BACKEND_URL` 是 `http://` 地址，浏览器不允许页面直连后端，
   结果页和大屏会改为定时刷新（约几秒一次），登录、投票和计票不受影响。
+
+## 备份与恢复
+
+每场评审结束后导出一次数据库，并把文件拷到另一处保存：
+
+```sh
+docker exec supabase-db pg_dump -U postgres -d postgres -Fc -f /tmp/titlevote.dump
+docker cp supabase-db:/tmp/titlevote.dump ./titlevote-备份日期.dump
+```
+
+恢复到一台新电脑时，先完成「准备」，再执行：
+
+```sh
+docker cp ./titlevote-备份日期.dump supabase-db:/tmp/titlevote.dump
+docker exec supabase-db pg_restore -U postgres -d postgres --clean --if-exists /tmp/titlevote.dump
+```
+
+恢复会覆盖目标数据库的现有内容，请先在备用电脑上演练一次，确认能正常登录并看到历史结果后再用于正式环境。
+
+## 日常启停
+
+| 操作 | 方法 |
+| --- | --- |
+| 启动 | 先在 `supabase-local/docker` 执行 `docker compose up -d`，再启动本系统（第四步） |
+| 停止 | 关闭本系统窗口；需要时在 `supabase-local/docker` 执行 `docker compose stop` |
+| 升级 | 更新源码后，对新增的数据库脚本重做第一步中对应文件，再重新执行第三、四步 |
+
+请勿执行 `docker compose down -v`，它会删除全部数据。
