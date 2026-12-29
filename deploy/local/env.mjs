@@ -2,6 +2,8 @@
 import { existsSync, readFileSync } from "node:fs";
 
 export const CONFIG_NAME = "config.local";
+// Ends in .local so the private keys inside stay out of the source repository.
+export const CERT_DIR = "certs.local";
 
 export function fail(message) {
   console.error(`\n[本地部署] ${message}\n`);
@@ -66,7 +68,29 @@ export function checkConfig(raw, { needServiceKey }) {
   if (!/^\d+$/.test(portText) || port < 1 || port > 65535) {
     problems.push("PORT 须为 1-65535 之间的整数");
   }
-  return { problems, config: { backendUrl, internalUrl, anonKey, serviceKey, port } };
+  const httpsText = (raw["HTTPS"] ?? "").toLowerCase();
+  const https = ["on", "true", "1", "yes"].includes(httpsText);
+  if (!https && !["", "off", "false", "0", "no"].includes(httpsText)) problems.push("HTTPS 只能填 on 或 off");
+  const httpsPortText = raw["HTTPS_PORT"] || "3443";
+  const httpsPort = Number(httpsPortText);
+  if (!/^\d+$/.test(httpsPortText) || httpsPort < 1 || httpsPort > 65535) {
+    problems.push("HTTPS_PORT 须为 1-65535 之间的整数");
+  } else if (https && httpsPort === port) {
+    problems.push("HTTPS_PORT 不能与 PORT 相同");
+  }
+  const certFile = raw["HTTPS_CERT_FILE"] ?? "";
+  const keyFile = raw["HTTPS_KEY_FILE"] ?? "";
+  if (Boolean(certFile) !== Boolean(keyFile)) {
+    problems.push("HTTPS_CERT_FILE 与 HTTPS_KEY_FILE 须同时填写或同时留空");
+  }
+  const httpsHosts = (raw["HTTPS_HOSTS"] ?? "").split(/[,，\s]+/).filter(Boolean);
+  if (httpsHosts.some((host) => !/^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$/.test(host))) {
+    problems.push("HTTPS_HOSTS 只填域名或 IP，多个用逗号分隔，不带 http:// 和端口");
+  }
+  return {
+    problems,
+    config: { backendUrl, internalUrl, anonKey, serviceKey, port, https, httpsPort, certFile, keyFile, httpsHosts },
+  };
 }
 
 /** Asks the backend's sign-in service for its health; resolves to null when fine, else a reason. */

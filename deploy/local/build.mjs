@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CONFIG_NAME, fail, loadConfig, requireNode } from "./env.mjs";
+import { CERT_DIR, CONFIG_NAME, fail, loadConfig, requireNode } from "./env.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -41,9 +41,11 @@ if (!existsSync(entry)) fail("打包完成但没有生成独立服务入口 .out
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(dist, { recursive: true });
 cpSync(join(root, ".output"), join(dist, "app"), { recursive: true });
-for (const name of ["start.mjs", "env.mjs", "start.bat", "start.sh", "config.example", CONFIG_NAME]) {
+for (const name of ["start.mjs", "env.mjs", "cert.mjs", "start.bat", "start.sh", "config.example", CONFIG_NAME]) {
   cpSync(join(here, name), join(dist, name));
 }
+// Keep the root certificate devices already trust when the package is rebuilt.
+if (existsSync(join(here, CERT_DIR))) cpSync(join(here, CERT_DIR), join(dist, CERT_DIR), { recursive: true });
 mkdirSync(join(dist, "database"), { recursive: true });
 cpSync(join(root, "supabase/migrations"), join(dist, "database/1-supabase-migrations"), { recursive: true });
 cpSync(join(root, "drizzle/migrations"), join(dist, "database/2-drizzle-migrations"), { recursive: true });

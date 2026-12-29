@@ -19,3 +19,18 @@ SERVICE_ROLE_KEY=
 
 # 系统对外提供访问的端口
 PORT=3000
+
+# 是否同时提供 HTTPS 访问（on / off）。开启后首次启动会自动生成现场证书，
+# 评委设备安装一次「本地根证书」后即可用 https:// 地址访问且不再提示不安全。
+HTTPS=off
+
+# HTTPS 访问端口
+HTTPS_PORT=3443
+
+# 可选：除本机地址外，还需要写进证书的域名或 IP（多个用逗号分隔），如 vote.lan
+HTTPS_HOSTS=
+
+# 可选：使用单位自己签发的证书时填写证书与私钥文件（PEM 格式，相对本文件所在目录或完整路径），
+# 留空则使用自动生成的现场证书。
+HTTPS_CERT_FILE=
+HTTPS_KEY_FILE=
