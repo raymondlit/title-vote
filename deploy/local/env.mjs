@@ -80,7 +80,8 @@ export async function probeBackend(url, anonKey, timeoutMs = 5000) {
     if (res.status === 401 || res.status === 403) return `后端拒绝了 ANON_KEY（HTTP ${res.status}）`;
     return `后端返回 HTTP ${res.status}`;
   } catch (error) {
-    const cause = error?.cause?.code ?? error?.name ?? "";
+    const inner = error?.cause;
+    const cause = inner?.code ?? inner?.errors?.[0]?.code ?? (error?.name === "TimeoutError" ? "TimeoutError" : "");
     if (cause === "TimeoutError") return "连接超时";
     if (cause === "ECONNREFUSED") return "连接被拒绝，后端可能尚未启动";
     if (String(cause).includes("CERT") || String(cause).includes("SELF_SIGNED")) return "证书不受信任";
