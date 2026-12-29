@@ -41,6 +41,19 @@ export function checkConfig(raw, { needServiceKey }) {
   if (!parsed || !/^https?:$/.test(parsed.protocol)) {
     problems.push("BACKEND_URL 须为 http:// 或 https:// 开头的完整地址");
   }
+  // Optional: the address this server itself uses to reach the backend (loopback or container name).
+  const internalRaw = (raw["BACKEND_INTERNAL_URL"] ?? "").replace(/\/+$/, "");
+  let internalOk = !internalRaw;
+  try {
+    const u = new URL(internalRaw);
+    internalOk = /^https?:$/.test(u.protocol) && (u.pathname === "/" || u.pathname === "") && !u.search;
+  } catch {
+    /* reported below */
+  }
+  if (!internalOk) {
+    problems.push("BACKEND_INTERNAL_URL 须为 http:// 或 https:// 开头的地址且不带路径（如 http://127.0.0.1:8000），不需要时请留空");
+  }
+  const internalUrl = internalRaw || backendUrl;
   const anonKey = raw["ANON_KEY"] ?? "";
   if (!anonKey) problems.push("ANON_KEY 未填写");
   const serviceKey = raw["SERVICE_ROLE_KEY"] ?? "";
@@ -53,7 +66,26 @@ export function checkConfig(raw, { needServiceKey }) {
   if (!/^\d+$/.test(portText) || port < 1 || port > 65535) {
     problems.push("PORT 须为 1-65535 之间的整数");
   }
-  return { problems, config: { backendUrl, anonKey, serviceKey, port } };
+  return { problems, config: { backendUrl, internalUrl, anonKey, serviceKey, port } };
+}
+
+/** Asks the backend's sign-in service for its health; resolves to null when fine, else a reason. */
+export async function probeBackend(url, anonKey, timeoutMs = 5000) {
+  try {
+    const res = await fetch(`${url}/auth/v1/health`, {
+      headers: { apikey: anonKey },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (res.ok) return null;
+    if (res.status === 401 || res.status === 403) return `后端拒绝了 ANON_KEY（HTTP ${res.status}）`;
+    return `后端返回 HTTP ${res.status}`;
+  } catch (error) {
+    const cause = error?.cause?.code ?? error?.name ?? "";
+    if (cause === "TimeoutError") return "连接超时";
+    if (cause === "ECONNREFUSED") return "连接被拒绝，后端可能尚未启动";
+    if (String(cause).includes("CERT") || String(cause).includes("SELF_SIGNED")) return "证书不受信任";
+    return `无法连接${cause ? `（${cause}）` : ""}`;
+  }
 }
 
 export function loadConfig(file, options) {

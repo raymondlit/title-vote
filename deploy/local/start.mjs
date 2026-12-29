@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { CONFIG_NAME, fail, loadConfig, requireNode } from "./env.mjs";
+import { CONFIG_NAME, fail, loadConfig, probeBackend, requireNode } from "./env.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const base = existsSync(join(here, "app")) ? here : join(here, "dist");
@@ -34,7 +34,9 @@ Object.assign(process.env, {
   NITRO_HOST: "0.0.0.0",
   PORT: String(config.port),
   NITRO_PORT: String(config.port),
-  SUPABASE_URL: config.backendUrl,
+  // Server-side calls (relay, admin operations, session checks) use the internal address;
+  // browsers keep the public BACKEND_URL compiled into the pages.
+  SUPABASE_URL: config.internalUrl,
   SUPABASE_PUBLISHABLE_KEY: config.anonKey,
   SUPABASE_SERVICE_ROLE_KEY: config.serviceKey,
 });
@@ -52,6 +54,9 @@ await new Promise((done) => {
   probe.listen(config.port, "0.0.0.0", () => probe.close(done));
 });
 
+const internal = config.internalUrl !== config.backendUrl;
+const unreachable = await probeBackend(config.internalUrl, config.anonKey);
+
 await import(pathToFileURL(entry).href);
 
 const lan = Object.values(networkInterfaces())
@@ -61,4 +66,11 @@ const lan = Object.values(networkInterfaces())
 console.log("\n[本地部署] 系统已启动");
 console.log(`  本机访问：http://localhost:${config.port}`);
 for (const url of lan) console.log(`  局域网访问（评委设备、大屏）：${url}`);
+console.log(`  后端转发地址：${config.internalUrl}${internal ? "（内网地址）" : ""}`);
+if (unreachable) {
+  console.log(
+    `\n  [注意] 暂时连不上后端：${unreachable}。登录和投票要等后端可用后才能使用。\n` +
+      `  请确认本地后端已启动，并核对 ${CONFIG_NAME} 中的 ${internal ? "BACKEND_INTERNAL_URL" : "BACKEND_URL"}；后端恢复后无需重启本系统。`,
+  );
+}
 console.log("  关闭本窗口或按 Ctrl+C 即停止服务。\n");
