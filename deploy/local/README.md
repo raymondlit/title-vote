@@ -247,7 +247,7 @@ docker exec supabase-db pg_restore -U postgres -d postgres --clean --if-exists /
 
 以下环节已用 Windows 版 Node.js 22.12 和 PowerShell 7 在模拟环境中实际运行通过：
 密钥工具（含 Windows 换行的 `.env`）并经真实登录服务确认密钥有效；第一、二步的命令在 PowerShell 新旧两种参数传递方式下原样送达；
-数据库脚本带 Windows 换行时全部可执行；在带中文和空格的文件夹里双击 `start.bat` 启动、局域网访问、登录请求转发、
+数据库脚本带 Windows 换行时全部可执行；`npm install` 与 `npm run build:local` 打包成功；在带中文和空格的文件夹里双击 `start.bat` 启动、局域网访问、登录请求转发、
 记事本保存的配置（带 BOM）、端口占用提示、开启 HTTPS 后生成证书并受信任访问。
 
 以下环节需要真实的 Windows 电脑，尚未验证，首次部署请留出排查时间：
