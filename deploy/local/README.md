@@ -19,24 +19,41 @@ git clone <本仓库地址>
 cd <仓库文件夹>
 ```
 
-本地后端（数据库、登录服务与网关）使用开源的自建后端，通过 Docker 运行：
+> **Windows 用户请先看**：以下所有命令都在 **PowerShell** 里执行（开始菜单搜索「PowerShell」），不要用「命令提示符」。
+> 执行前先启动 Docker Desktop，等左下角显示运行中。Windows 上需要留意的地方汇总在文末「Windows 注意事项」。
+
+本地后端（数据库、登录服务与网关）使用开源的自建后端，通过 Docker 运行。先下载并准备它的配置文件：
 
 ```sh
-git clone --depth 1 https://github.com/supabase/supabase supabase-local
+git clone --depth 1 --config core.autocrlf=false https://github.com/supabase/supabase supabase-local
 cd supabase-local/docker
 cp .env.example .env
+cd ../..
 ```
 
-打开 `.env`，把 `POSTGRES_PASSWORD`、`JWT_SECRET`、`ANON_KEY`、`SERVICE_ROLE_KEY`、`DASHBOARD_PASSWORD`
-改成自己的值（`ANON_KEY` 和 `SERVICE_ROLE_KEY` 须由 `JWT_SECRET` 生成，方法见该目录的官方说明），然后启动：
+`--config core.autocrlf=false` 不能省略：Windows 上的 Git 默认会改写文件的换行符，后端的启动脚本被改写后无法运行，
+网关等容器会启动失败。
+
+然后生成后端的全部密钥（数据库密码、`JWT_SECRET`、`ANON_KEY`、`SERVICE_ROLE_KEY` 等），不需要手工填写：
 
 ```sh
+node deploy/local/gen-keys.mjs supabase-local/docker/.env
+```
+
+它会把密钥写入后端的 `.env`（原文件另存为 `.env.old`），并自动新建 `deploy/local/config.local`、
+填好其中的 `ANON_KEY` 和 `SERVICE_ROLE_KEY`，第三步不用再抄写这两串很长的密钥。
+后端已经启动并有数据后请勿再次执行（工具会拒绝），否则后端将连不上自己的数据库。
+
+启动后端：
+
+```sh
+cd supabase-local/docker
 docker compose up -d
 cd ../..
 ```
 
-`docker ps` 中各容器显示 healthy 后，后端即在本机 8000 端口提供服务，数据库容器名为 `supabase-db`。
-记下 `.env` 中的 `ANON_KEY` 和 `SERVICE_ROLE_KEY`，第三步要用。
+首次启动要下载数 GB 的镜像，需要能访问镜像仓库的网络，耗时取决于网速；之后启动不再需要外网。
+执行 `docker ps`，各容器显示 healthy 后，后端即在本机 8000 端口提供服务，数据库容器名为 `supabase-db`。
 
 全新的本地数据库里没有任何账号。完成第一、二步后，就能用自己设定的超级管理员账号登录，
 再在系统里新建高校、生成各校管理员和评委。
@@ -45,24 +62,26 @@ cd ../..
 
 必须先执行 `supabase/migrations/`，再执行 `drizzle/migrations/`，两个目录内都按文件名顺序执行。
 
-Mac / Linux：
-
 ```sh
 docker cp supabase/migrations supabase-db:/tmp/m1
 docker cp drizzle/migrations supabase-db:/tmp/m2
-docker exec supabase-db bash -c 'for f in /tmp/m1/*.sql /tmp/m2/*.sql; do echo "$f"; psql -U postgres -d postgres -v ON_ERROR_STOP=1 -q -1 -f "$f" || exit 1; done'
+docker exec supabase-db bash -c 'for f in /tmp/m1/*.sql /tmp/m2/*.sql; do echo $f; psql -U postgres -d postgres -v ON_ERROR_STOP=1 -q -1 -f $f || exit 1; done'
 ```
 
-Windows（PowerShell）使用同样的三条命令，把路径里的 `/` 保持不变即可。
+Windows（PowerShell）使用完全相同的三条命令，路径里的 `/` 保持不变，第三条请整行复制。
 
 任何一个文件报错都会立即停下并显示文件名；全部通过后才进行第二步。
+这一步只在全新的数据库上做一次；中途失败时，修正后从报错的那个文件起逐个执行，不要整体重跑。
 
 ## 第二步：创建初始超级管理员
 
 ```sh
 docker cp deploy/local/seed-admin.sql supabase-db:/tmp/seed-admin.sql
-docker exec supabase-db psql -U postgres -d postgres -v account=admin -v password="请换成您的密码" -f /tmp/seed-admin.sql
+docker exec supabase-db psql -U postgres -d postgres -v account=admin -v password='请换成您的密码' -f /tmp/seed-admin.sql
 ```
+
+密码两边请用**单引号**。用双引号时，PowerShell 和终端会把密码里的 `$` 等符号悄悄改掉，
+实际保存的密码就与您输入的不一样；密码本身也不要包含单引号或双引号。
 
 | 参数 | 说明 |
 | --- | --- |
@@ -85,6 +104,8 @@ docker exec supabase-db psql -U postgres -d postgres -v account=admin -v passwor
 | 数据库结构尚未建立 | 先完成第一步 |
 | 未填写密码 / 密码须为 8-72 位… | 按上表要求重新填写 `password` |
 | permission denied for table users | 把两条命令中的 `-U postgres` 换成 `-U supabase_admin` |
+| Windows 上中文提示显示为乱码 | 先执行 `chcp 65001` 再重新执行该命令；乱码只影响显示，不影响执行结果 |
+| No such container: supabase-db | 后端没有启动，回到「准备」执行 `docker compose up -d`，并确认 Docker Desktop 正在运行 |
 
 ## 第三步：打包成独立服务
 
@@ -94,12 +115,17 @@ docker exec supabase-db psql -U postgres -d postgres -v account=admin -v passwor
 npm install
 ```
 
-把 `deploy/local/config.example` 复制为 `deploy/local/config.local`，按文件内说明填写本地后端的地址、
-`ANON_KEY`、`SERVICE_ROLE_KEY` 和端口，然后执行：
+打开「准备」阶段自动生成的 `deploy/local/config.local`（Windows：`notepad deploy\local\config.local`），
+`ANON_KEY`、`SERVICE_ROLE_KEY` 和 `BACKEND_INTERNAL_URL` 已经填好，只需把 `BACKEND_URL` 改成本机的局域网地址，
+如 `http://192.168.1.100:8000`（Windows 用 `ipconfig` 查看「IPv4 地址」，Mac / Linux 用 `ifconfig` 或 `ip addr`）。
+没有用密钥工具时，把 `config.example` 复制为 `config.local` 并按文件内说明填写。保存后执行：
 
 ```sh
 npm run build:local
 ```
+
+Windows 上如果提示「无法加载文件 …npm.ps1，因为在此系统上禁止运行脚本」，把命令里的 `npm` 换成 `npm.cmd`
+（如 `npm.cmd install`、`npm.cmd run build:local`）即可。
 
 完成后得到 `deploy/local/dist` 文件夹，里面是完整的独立服务：
 
@@ -121,7 +147,13 @@ Mac / Linux 执行 `./start.sh`。在源码目录里也可以直接执行 `npm r
 - 修改 `BACKEND_URL` 或 `ANON_KEY`：这两项已写进页面，需要重新执行 `npm run build:local`；
   启动时发现不一致会直接提示。
 - 提示端口已被占用：系统可能已在运行，或换一个 `PORT`。
-- 局域网内其他设备打不开：在本机防火墙放行该端口。
+- Windows 双击后提示 `Node.js was not found`：这台电脑还没有安装 Node.js，安装后重新双击。
+- 局域网内其他设备打不开：在本机防火墙放行该端口。Windows 首次启动时会弹出「Windows 安全中心」提示，
+  请勾选「专用网络」并点「允许访问」；没有弹出或点错时，用「以管理员身份运行」的 PowerShell 执行：
+
+  ```sh
+  netsh advfirewall firewall add rule name="TitleVote" dir=in action=allow protocol=TCP localport=3000,3443
+  ```
 
 ## 内网转发地址（BACKEND_INTERNAL_URL）
 
@@ -171,17 +203,17 @@ Mac / Linux 执行 `./start.sh`。在源码目录里也可以直接执行 `npm r
 
 ## 备份与恢复
 
-每场评审结束后导出一次数据库，并把文件拷到另一处保存：
+每场评审结束后导出一次数据库，并把文件拷到另一处保存（文件名里的日期请换成当天，只用英文和数字）：
 
 ```sh
 docker exec supabase-db pg_dump -U postgres -d postgres -Fc -f /tmp/titlevote.dump
-docker cp supabase-db:/tmp/titlevote.dump ./titlevote-备份日期.dump
+docker cp supabase-db:/tmp/titlevote.dump ./titlevote-20270101.dump
 ```
 
 恢复到一台新电脑时，先完成「准备」，再执行：
 
 ```sh
-docker cp ./titlevote-备份日期.dump supabase-db:/tmp/titlevote.dump
+docker cp ./titlevote-20270101.dump supabase-db:/tmp/titlevote.dump
 docker exec supabase-db pg_restore -U postgres -d postgres --clean --if-exists /tmp/titlevote.dump
 ```
 
@@ -196,3 +228,27 @@ docker exec supabase-db pg_restore -U postgres -d postgres --clean --if-exists /
 | 升级 | 更新源码后，对新增的数据库脚本重做第一步中对应文件，再重新执行第三、四步 |
 
 请勿执行 `docker compose down -v`，它会删除全部数据。
+
+## Windows 注意事项
+
+| 环节 | 要点 |
+| --- | --- |
+| 命令窗口 | 全程使用 PowerShell；「命令提示符」不认识文档里的单引号和 `cp` |
+| Docker Desktop | 安装时按提示启用 WSL 2，每次开机后先启动它再操作后端 |
+| 下载后端 | 必须带 `--config core.autocrlf=false`，否则网关容器起不来；已经下载错了就删掉 `supabase-local` 文件夹重新下载 |
+| 密钥 | 用 `node deploy/local/gen-keys.mjs` 生成；后端自带的生成脚本在 PowerShell 里不能运行 |
+| 密码 | 第二步的密码用单引号包住 |
+| npm | 提示禁止运行脚本时改用 `npm.cmd` |
+| 记事本 | 直接用 `notepad deploy\local\config.local` 打开并保存；不要「另存为」，否则会变成 `config.local.txt`，启动时会提示改名 |
+| 防火墙 | 首次启动时允许「专用网络」访问；会场网络在 Windows 里要设为「专用」 |
+| 休眠 | 评审期间在「电源和睡眠」里把睡眠设为「从不」，电脑睡眠后评委设备会全部断开 |
+
+### 这套流程在 Windows 上验证到了哪一步
+
+以下环节已用 Windows 版 Node.js 22.12 和 PowerShell 7 在模拟环境中实际运行通过：
+密钥工具（含 Windows 换行的 `.env`）并经真实登录服务确认密钥有效；第一、二步的命令在 PowerShell 新旧两种参数传递方式下原样送达；
+数据库脚本带 Windows 换行时全部可执行；在带中文和空格的文件夹里双击 `start.bat` 启动、局域网访问、登录请求转发、
+记事本保存的配置（带 BOM）、端口占用提示、开启 HTTPS 后生成证书并受信任访问。
+
+以下环节需要真实的 Windows 电脑，尚未验证，首次部署请留出排查时间：
+Docker Desktop 安装与后端容器启动、Windows PowerShell 5.1 本身、防火墙弹窗与 `netsh` 规则、在 Windows 上安装本地根证书。

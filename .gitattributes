@@ -1,0 +1,2 @@
+deploy/local/start.sh text eol=lf
+deploy/local/start.bat text eol=crlf

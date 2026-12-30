@@ -115,6 +115,10 @@ export async function probeBackend(url, anonKey, timeoutMs = 5000) {
 
 export function loadConfig(file, options) {
   if (!existsSync(file)) {
+    // Notepad's "Save as" silently appends .txt, and Windows hides the extension.
+    if (existsSync(`${file}.txt`)) {
+      fail(`找到了 ${file}.txt，但文件名应为 ${CONFIG_NAME}（记事本另存时自动加了 .txt）。\n请把它改名为 ${CONFIG_NAME} 后重试。`);
+    }
     fail(`找不到配置文件 ${file}\n请把同目录下的 config.example 复制为 ${CONFIG_NAME} 并填写。`);
   }
   const { problems, config } = checkConfig(parseConfig(readFileSync(file, "utf8")), options);

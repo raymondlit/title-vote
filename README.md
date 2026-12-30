@@ -29,6 +29,9 @@
 
 ### 步骤概览
 
+Windows 上请全程使用 PowerShell（不是「命令提示符」），并先启动 Docker Desktop；
+其他注意事项见完整说明文末的「Windows 注意事项」。
+
 1. **下载源码**
 
    ```sh
@@ -39,46 +42,43 @@
 2. **启动本地后端**（数据库、登录服务与网关，默认端口 8000）
 
    ```sh
-   git clone --depth 1 https://github.com/supabase/supabase supabase-local
+   git clone --depth 1 --config core.autocrlf=false https://github.com/supabase/supabase supabase-local
    cd supabase-local/docker
    cp .env.example .env
-   ```
-
-   打开 `.env`，把 `POSTGRES_PASSWORD`、`JWT_SECRET`、`ANON_KEY`、`SERVICE_ROLE_KEY`、
-   `DASHBOARD_PASSWORD` 改成自己的值（生成方法见该目录的官方说明），然后：
-
-   ```sh
+   cd ../..
+   node deploy/local/gen-keys.mjs supabase-local/docker/.env
+   cd supabase-local/docker
    docker compose up -d
    cd ../..
    ```
+
+   `gen-keys.mjs` 自动生成后端的全部密钥，并新建填好密钥的 `deploy/local/config.local`。
+   `--config core.autocrlf=false` 在 Windows 上不能省略，否则后端网关无法启动。
 
 3. **建立数据库结构**（先 `supabase/migrations`，再 `drizzle/migrations`）
 
    ```sh
    docker cp supabase/migrations supabase-db:/tmp/m1
    docker cp drizzle/migrations supabase-db:/tmp/m2
-   docker exec supabase-db bash -c 'for f in /tmp/m1/*.sql /tmp/m2/*.sql; do echo "$f"; psql -U postgres -d postgres -v ON_ERROR_STOP=1 -q -1 -f "$f" || exit 1; done'
+   docker exec supabase-db bash -c 'for f in /tmp/m1/*.sql /tmp/m2/*.sql; do echo $f; psql -U postgres -d postgres -v ON_ERROR_STOP=1 -q -1 -f $f || exit 1; done'
    ```
 
 4. **创建初始超级管理员**（密码自己设定，源码中不保存）
 
    ```sh
    docker cp deploy/local/seed-admin.sql supabase-db:/tmp/seed-admin.sql
-   docker exec supabase-db psql -U postgres -d postgres -v account=admin -v password="请换成您的密码" -f /tmp/seed-admin.sql
+   docker exec supabase-db psql -U postgres -d postgres -v account=admin -v password='请换成您的密码' -f /tmp/seed-admin.sql
    ```
+
+   密码请用单引号包住，双引号会让密码里的 `$` 等符号被悄悄改掉。
 
 5. **填写配置并打包**
 
+   把第 2 步生成的 `deploy/local/config.local` 中的 `BACKEND_URL` 改成本机局域网地址
+   （如 `http://192.168.1.100:8000`），其余各项已自动填好，然后：
+
    ```sh
    npm install
-   cp deploy/local/config.example deploy/local/config.local
-   ```
-
-   在 `config.local` 中填写 `BACKEND_URL`（本机局域网地址，如 `http://192.168.1.100:8000`）、
-   `BACKEND_INTERNAL_URL`（同一台电脑填 `http://127.0.0.1:8000`）、`ANON_KEY`、`SERVICE_ROLE_KEY`
-   （后两项与第 2 步 `.env` 中的值相同），然后：
-
-   ```sh
    npm run build:local
    ```
 
@@ -98,7 +98,7 @@
 
    ```sh
    docker exec supabase-db pg_dump -U postgres -d postgres -Fc -f /tmp/titlevote.dump
-   docker cp supabase-db:/tmp/titlevote.dump ./titlevote-备份日期.dump
+   docker cp supabase-db:/tmp/titlevote.dump ./titlevote-20270101.dump
    ```
 
 各步骤的参数说明、常见提示、内网转发地址、各类设备安装证书的方法，见
@@ -117,7 +117,7 @@ npm install
 npm run dev
 ```
 
-规则测试：`bunx vitest run --root . --dir src/lib`；本地证书测试：`node --test deploy/local/cert.test.mjs`；
+规则测试：`bunx vitest run --root . --dir src/lib`；本地证书与密钥工具测试：`node --test deploy/local/cert.test.mjs deploy/local/gen-keys.test.mjs`；
 初始管理员脚本验证：`tests/e2e/seed_admin.sh`。
 
 本项目使用 [Lovable](https://lovable.dev) 构建，在 Lovable 中的每次修改都会同步到本仓库。
